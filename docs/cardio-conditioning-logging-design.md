@@ -310,8 +310,9 @@ This permission experiment was completed on iPhone: the app launched with the
 HealthKit capability and Heart Rate was explicitly set to Full Access in the
 Health app. The app still has not queried or persisted any health data.
 
-The next isolated experiment is an on-demand read of one latest heart-rate
-sample, displayed with its timestamp and never persisted. That verifies actual
+The on-demand latest-sample experiment was completed: a latest heart-rate
+sample and timestamp were displayed from the Apple Watch heart-rate experiment
+card on a cardio-workout preview, with no persistence. This verifies actual
 read access before a later, larger watchOS companion experiment to start a test
 workout session and display live heart rate. Only after live delivery is proven
 should the app retain a compact timestamped heart-rate series alongside summary

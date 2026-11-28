@@ -21,3 +21,11 @@ export async function requestHeartRateAuthorization() {
 
   return AppleHealth.requestHeartRateAuthorization();
 }
+
+export async function getLatestHeartRate() {
+  if (!canUseNativeAppleHealth()) {
+    return { hasSample: false };
+  }
+
+  return AppleHealth.getLatestHeartRate();
+}

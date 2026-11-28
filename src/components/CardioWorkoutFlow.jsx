@@ -4,6 +4,7 @@ import { AppPageHeader, AppSectionCard, AppSectionHeading } from "./ui/AppSurfac
 import {
   canUseNativeAppleHealth,
   getHeartRateAuthorizationStatus,
+  getLatestHeartRate,
   requestHeartRateAuthorization,
 } from "../native/appleHealth";
 import {
@@ -75,6 +76,7 @@ function formatWorkoutTimer(seconds) {
 function AppleHealthHeartRateExperiment() {
   const [status, setStatus] = useState({ checked: false });
   const [isRequesting, setIsRequesting] = useState(false);
+  const [latestHeartRate, setLatestHeartRate] = useState({ status: "idle" });
 
   const refreshStatus = async () => {
     setStatus({ checking: true });
@@ -105,6 +107,23 @@ function AppleHealthHeartRateExperiment() {
       });
     } finally {
       setIsRequesting(false);
+    }
+  };
+
+  const readLatestHeartRate = async () => {
+    setLatestHeartRate({ status: "loading" });
+    try {
+      const result = await getLatestHeartRate();
+      setLatestHeartRate(
+        result.hasSample
+          ? { status: "available", ...result }
+          : { status: "empty" }
+      );
+    } catch (error) {
+      setLatestHeartRate({
+        status: "error",
+        error: error?.message || "Unable to read heart rate from Apple Health.",
+      });
     }
   };
 
@@ -150,6 +169,41 @@ function AppleHealthHeartRateExperiment() {
         >
           {isRequesting ? "Requesting access…" : "Allow heart-rate access"}
         </button>
+      )}
+      {status.checked &&
+        status.available &&
+        !status.error &&
+        status.requestStatus !== "shouldRequest" && (
+        <>
+          <button
+            className="app-secondary-action"
+            disabled={latestHeartRate.status === "loading"}
+            onClick={readLatestHeartRate}
+            type="button"
+          >
+            {latestHeartRate.status === "loading"
+              ? "Reading latest heart rate…"
+              : "Read latest heart rate"}
+          </button>
+          {latestHeartRate.status === "available" && (
+            <p className="cardio-apple-health-experiment__status">
+              Latest reading: {Math.round(latestHeartRate.beatsPerMinute)} bpm
+              {latestHeartRate.sampledAt
+                ? ` · ${new Date(latestHeartRate.sampledAt).toLocaleString()}`
+                : ""}
+            </p>
+          )}
+          {latestHeartRate.status === "empty" && (
+            <p className="cardio-apple-health-experiment__status">
+              No heart-rate samples are currently available in Apple Health.
+            </p>
+          )}
+          {latestHeartRate.status === "error" && (
+            <p className="cardio-apple-health-experiment__status">
+              {latestHeartRate.error}
+            </p>
+          )}
+        </>
       )}
     </AppSectionCard>
   );
