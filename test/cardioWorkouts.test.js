@@ -4,6 +4,7 @@ import {
   CARDIO_WORKOUT_FORMATS,
   calculateCardioWorkoutDuration,
   createCardioWorkoutLog,
+  createCardioWorkoutSegments,
   getCardioExercises,
   getCardioIntervalTimerState,
   getCardioWorkoutPhases,
@@ -247,6 +248,56 @@ test("stores normalized heart-rate samples and a summary with a cardio log", () 
 
   assert.deepEqual(log.results.heartRate.samples, summary.samples);
   assert.equal(log.results.heartRate.averageBeatsPerMinute, 131.4);
+});
+
+test("persists cardio summary metrics in canonical units and creates phase segments", () => {
+  const prescription = normalizeCardioPrescription({
+    format: CARDIO_WORKOUT_FORMATS.hiit,
+    values: {
+      recoveryDurationSeconds: "30",
+      rounds: "2",
+      workDurationSeconds: "60",
+      workSpeedMph: "7.5",
+    },
+  });
+  const log = createCardioWorkoutLog(
+    {
+      exercise: { name: "Treadmill" },
+      format: CARDIO_WORKOUT_FORMATS.hiit,
+      id: "treadmill",
+      name: "Intervals",
+      prescription,
+    },
+    {
+      elevationGainFeet: "120",
+      elevationLossFeet: "35",
+      minimumMovingSpeedMph: "3.2",
+      movingDurationMinutes: "2.5",
+    },
+    "",
+    "2026-11-25T10:00:00.000Z",
+    135
+  );
+
+  assert.equal(log.results.movingDurationSeconds, 150);
+  assert.equal(log.results.minimumMovingSpeedMetersPerSecond, 1.430528);
+  assert.equal(log.results.elevationGainMeters, 36.576);
+  assert.equal(log.results.elevationLossMeters, 10.668);
+  assert.deepEqual(log.segments.map((segment) => ({
+    elapsedEndSeconds: segment.elapsedEndSeconds,
+    elapsedStartSeconds: segment.elapsedStartSeconds,
+    phaseKind: segment.phaseKind,
+  })), [
+    { elapsedEndSeconds: 60, elapsedStartSeconds: 0, phaseKind: "work" },
+    { elapsedEndSeconds: 90, elapsedStartSeconds: 60, phaseKind: "recovery" },
+    { elapsedEndSeconds: 135, elapsedStartSeconds: 90, phaseKind: "work" },
+  ]);
+  assert.deepEqual(createCardioWorkoutSegments(prescription, 0).map((segment) => segment.phaseKind), [
+    "work",
+    "recovery",
+    "work",
+    "recovery",
+  ]);
 });
 
 test("omits empty optional completion values", () => {

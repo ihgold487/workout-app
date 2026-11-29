@@ -21,6 +21,7 @@ import {
   getCardioWorkoutSummary,
   getDefaultCardioWorkoutName,
   formatCardioDuration,
+  metersToFeet,
   metersPerSecondToMph,
   metersToMiles,
   normalizeCardioPrescription,
@@ -1156,9 +1157,13 @@ export function CardioWorkoutDetail({
     cadenceRpm: "",
     distanceMiles: "",
     durationMinutes: "",
+    elevationGainFeet: "",
+    elevationLossFeet: "",
     gradePercent: "",
     location: "",
     maxSpeedMph: "",
+    minimumMovingSpeedMph: "",
+    movingDurationMinutes: "",
     powerWatts: "",
     resistance: "",
   });
@@ -1470,14 +1475,18 @@ export function CardioWorkoutDetail({
             </div>
             <div className="cardio-field-grid">
               <NumericField label="Manual duration override (minutes)" onChange={(value) => updateResult("durationMinutes", value)} value={results.durationMinutes} />
+              <NumericField label="Moving time (minutes)" onChange={(value) => updateResult("movingDurationMinutes", value)} value={results.movingDurationMinutes} />
               <NumericField label="Distance (miles)" onChange={(value) => updateResult("distanceMiles", value)} value={results.distanceMiles} />
               <NumericField label="Average speed (mph)" onChange={(value) => updateResult("averageSpeedMph", value)} value={results.averageSpeedMph} />
               <NumericField label="Maximum speed (mph)" onChange={(value) => updateResult("maxSpeedMph", value)} value={results.maxSpeedMph} />
+              <NumericField label="Minimum moving speed (mph)" onChange={(value) => updateResult("minimumMovingSpeedMph", value)} value={results.minimumMovingSpeedMph} />
               <NumericField label="Power (watts)" onChange={(value) => updateResult("powerWatts", value)} value={results.powerWatts} />
               <NumericField label="Cadence (RPM)" onChange={(value) => updateResult("cadenceRpm", value)} value={results.cadenceRpm} />
               <NumericField label="Incline / grade (%)" onChange={(value) => updateResult("gradePercent", value)} value={results.gradePercent} />
               <NumericField label="Resistance" onChange={(value) => updateResult("resistance", value)} value={results.resistance} />
               <NumericField label="Calories" onChange={(value) => updateResult("caloriesKilocalories", value)} value={results.caloriesKilocalories} />
+              <NumericField label="Elevation gained (feet)" onChange={(value) => updateResult("elevationGainFeet", value)} value={results.elevationGainFeet} />
+              <NumericField label="Elevation lost (feet)" onChange={(value) => updateResult("elevationLossFeet", value)} value={results.elevationLossFeet} />
               <Field label="Location">
                 <select onChange={(event) => updateResult("location", event.target.value)} value={results.location}>
                   <option value="">Not specified</option>
@@ -1514,6 +1523,7 @@ export function CompletedCardioWorkoutSheet({ onClose, workout, zIndex = 2200 })
   const heartRateSummary = formatHeartRateSummary(heartRate);
   const resultDetails = [
     ["Duration", formatCardioDuration(results.durationSeconds)],
+    ["Moving time", formatCardioDuration(results.movingDurationSeconds)],
     [
       "Distance",
       results.distanceMeters ? `${metersToMiles(results.distanceMeters)} mi` : null,
@@ -1530,11 +1540,29 @@ export function CompletedCardioWorkoutSheet({ onClose, workout, zIndex = 2200 })
         ? `${metersPerSecondToMph(results.maxSpeedMetersPerSecond)} mph`
         : null,
     ],
+    [
+      "Minimum moving speed",
+      results.minimumMovingSpeedMetersPerSecond
+        ? `${metersPerSecondToMph(results.minimumMovingSpeedMetersPerSecond)} mph`
+        : null,
+    ],
     ["Power", results.powerWatts ? `${results.powerWatts} W` : null],
     ["Cadence", results.cadenceRpm ? `${results.cadenceRpm} RPM` : null],
     ["Incline / grade", results.gradePercent != null ? `${results.gradePercent}%` : null],
     ["Resistance", results.resistance != null ? String(results.resistance) : null],
     ["Calories", results.caloriesKilocalories ? `${results.caloriesKilocalories} cal` : null],
+    [
+      "Elevation gained",
+      results.elevationGainMeters != null
+        ? `${metersToFeet(results.elevationGainMeters)} ft`
+        : null,
+    ],
+    [
+      "Elevation lost",
+      results.elevationLossMeters != null
+        ? `${metersToFeet(results.elevationLossMeters)} ft`
+        : null,
+    ],
     ["Location", results.location ? `${results.location[0].toUpperCase()}${results.location.slice(1)}` : null],
     ["Heart rate", heartRateSummary],
   ].filter(([, value]) => value);

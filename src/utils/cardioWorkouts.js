@@ -71,6 +71,18 @@ export function metersToMiles(value) {
   return meters == null ? "" : (meters / 1609.344).toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
 }
 
+export function feetToMeters(value) {
+  const feet = optionalNonNegativeNumber(value);
+  return feet == null ? null : Math.round(feet * 0.3048 * 1000) / 1000;
+}
+
+export function metersToFeet(value) {
+  const meters = optionalNonNegativeNumber(value);
+  return meters == null
+    ? ""
+    : (meters / 0.3048).toFixed(1).replace(/\.0$/, "");
+}
+
 export function mphToMetersPerSecond(value) {
   const mph = optionalPositiveNumber(value);
   return mph == null ? null : mph * 0.44704;
@@ -287,9 +299,15 @@ export function normalizeCardioResults(values = {}) {
     cadenceRpm: optionalNonNegativeNumber(values.cadenceRpm),
     distanceMeters: milesToMeters(values.distanceMiles),
     durationSeconds: minutesToSeconds(values.durationMinutes),
+    elevationGainMeters: feetToMeters(values.elevationGainFeet),
+    elevationLossMeters: feetToMeters(values.elevationLossFeet),
     gradePercent: optionalNonNegativeNumber(values.gradePercent),
     location: values.location || null,
     maxSpeedMetersPerSecond: mphToMetersPerSecond(values.maxSpeedMph),
+    minimumMovingSpeedMetersPerSecond: mphToMetersPerSecond(
+      values.minimumMovingSpeedMph
+    ),
+    movingDurationSeconds: minutesToSeconds(values.movingDurationMinutes),
     powerWatts: optionalNonNegativeNumber(values.powerWatts),
     resistance: optionalNonNegativeNumber(values.resistance),
   });
@@ -360,6 +378,8 @@ export function createCardioWorkoutLog(
     endAt: completedAt,
     startedAt,
   });
+  const segmentDuration =
+    recordedTimerDuration ?? normalizedResults.durationSeconds ?? null;
 
   return {
     completedAt,
@@ -375,10 +395,42 @@ export function createCardioWorkoutLog(
         : {}),
       ...(heartRate ? { heartRate } : {}),
     },
+    segments: createCardioWorkoutSegments(template.prescription, segmentDuration),
     startedAt: startedAt || null,
     templateId: template.id,
     templateName: template.name,
   };
+}
+
+export function createCardioWorkoutSegments(
+  prescription = {},
+  durationSeconds = null
+) {
+  const recordedDuration = optionalPositiveNumber(durationSeconds);
+  let elapsedSeconds = 0;
+
+  return getCardioWorkoutPhases(prescription).flatMap((phase, index) => {
+    const phaseStartSeconds = elapsedSeconds;
+    const phaseEndSeconds = phaseStartSeconds + phase.durationSeconds;
+    elapsedSeconds = phaseEndSeconds;
+
+    if (recordedDuration != null && phaseStartSeconds >= recordedDuration) {
+      return [];
+    }
+
+    return [{
+      elapsedEndSeconds:
+        recordedDuration == null
+          ? phaseEndSeconds
+          : Math.min(phaseEndSeconds, recordedDuration),
+      elapsedStartSeconds: phaseStartSeconds,
+      kind: "phase",
+      label: phase.label,
+      phaseKind: phase.kind,
+      position: index,
+      target: structuredClone(phase.target || {}),
+    }];
+  });
 }
 
 export function formatCardioDuration(seconds) {
