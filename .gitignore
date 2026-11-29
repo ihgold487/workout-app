@@ -44,3 +44,7 @@ dist-ssr
 /WorkoutAnimations/textures/athlete_anatomy_*.kra~
 /WorkoutAnimations/textures/athlete_cc0_*.png
 /WorkoutAnimations/textures/athlete_muscle_*.png
+
+# Local database recovery snapshots and Supabase CLI state are never source.
+/backups/
+/supabase/.temp/
