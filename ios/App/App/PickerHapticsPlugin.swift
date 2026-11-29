@@ -1,4 +1,5 @@
 import Capacitor
+import AVFoundation
 import UIKit
 
 @objc(PickerHapticsPlugin)
@@ -9,6 +10,7 @@ public class PickerHapticsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "actionTriggered", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "selectionChanged", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setCompleted", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "intervalBoundary", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "success", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "workoutCompleted", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "warning", returnType: CAPPluginReturnPromise)
@@ -17,6 +19,7 @@ public class PickerHapticsPlugin: CAPPlugin, CAPBridgedPlugin {
     private let pickerImpactFeedbackGenerator = UIImpactFeedbackGenerator(style: .rigid)
     private let setCompletionFeedbackGenerator = UIImpactFeedbackGenerator(style: .medium)
     private let notificationFeedbackGenerator = UINotificationFeedbackGenerator()
+    private var intervalWhistlePlayer: AVAudioPlayer?
 
     override public func load() {
         actionImpactFeedbackGenerator.prepare()
@@ -38,6 +41,35 @@ public class PickerHapticsPlugin: CAPPlugin, CAPBridgedPlugin {
             self.setCompletionFeedbackGenerator.impactOccurred(intensity: 0.9)
             self.setCompletionFeedbackGenerator.prepare()
             call.resolve()
+        }
+    }
+
+    @objc func intervalBoundary(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.notificationFeedbackGenerator.notificationOccurred(.warning)
+            self.notificationFeedbackGenerator.prepare()
+
+            guard let soundURL = Bundle.main.url(
+                forResource: "coach-whistle",
+                withExtension: "wav"
+            ) else {
+                call.reject("The interval whistle sound is unavailable.")
+                return
+            }
+
+            do {
+                let audioSession = AVAudioSession.sharedInstance()
+                try audioSession.setCategory(.playback, options: [.duckOthers])
+                try audioSession.setActive(true)
+
+                let player = try AVAudioPlayer(contentsOf: soundURL)
+                player.prepareToPlay()
+                player.play()
+                self.intervalWhistlePlayer = player
+                call.resolve()
+            } catch {
+                call.reject("Unable to play the interval whistle.", nil, error)
+            }
         }
     }
 

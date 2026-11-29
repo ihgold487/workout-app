@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ChevronLeft, Pause, Pencil, Play, RotateCcw, Save, Square, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ChevronLeft, HeartPulse, Pause, Pencil, Play, RefreshCw, RotateCcw, Save, Square, Trash2, X } from "lucide-react";
 import { AppPageHeader, AppSectionCard, AppSectionHeading } from "./ui/AppSurface";
 import {
   canUseNativeAppleHealth,
   getHeartRateAuthorizationStatus,
   getLatestHeartRate,
+  getHeartRateSamples,
   requestHeartRateAuthorization,
 } from "../native/appleHealth";
 import {
@@ -14,6 +15,7 @@ import {
   createCardioExerciseSnapshot,
   createCardioWorkoutLog,
   getCardioExercises,
+  getCardioIntervalTimerState,
   getCardioWorkoutPhases,
   getCardioWorkoutFormatLabel,
   getCardioWorkoutSummary,
@@ -24,6 +26,7 @@ import {
   normalizeCardioPrescription,
   secondsToMinutes,
 } from "../utils/cardioWorkouts";
+import { triggerNativeIntervalBoundaryAlert } from "../native/pickerHaptics";
 
 function Field({ children, label }) {
   return (
@@ -71,6 +74,39 @@ function formatWorkoutTimer(seconds) {
   return hours > 0
     ? `${hours}:${paddedMinutes}:${paddedSeconds}`
     : `${paddedMinutes}:${paddedSeconds}`;
+}
+
+function formatCurrentCardioActivity(phase, targetMode) {
+  if (!phase) return "Intervals complete";
+
+  const target = phase.target || {};
+  if (targetMode === "treadmill") {
+    const settings = [];
+    const speed = Number(target.speedMetersPerSecond);
+    const incline = Number(target.gradePercent);
+
+    if (Number.isFinite(speed) && speed > 0) {
+      settings.push(`${(speed / 0.44704).toFixed(1)} mph`);
+    }
+    if (Number.isFinite(incline)) {
+      settings.push(`${Number.isInteger(incline) ? incline.toFixed(0) : incline.toFixed(1)}% incline`);
+    }
+    if (settings.length > 0) return settings.join(" · ");
+  }
+
+  const settings = [
+    target.resistance != null && Number.isFinite(Number(target.resistance)) ? `Resistance ${target.resistance}` : null,
+    target.powerWatts != null && Number.isFinite(Number(target.powerWatts)) ? `${target.powerWatts} W` : null,
+    target.cadenceRpm != null && Number.isFinite(Number(target.cadenceRpm)) ? `${target.cadenceRpm} RPM` : null,
+  ].filter(Boolean);
+  return settings.length > 0 ? settings.join(" · ") : phase.label;
+}
+
+function formatHeartRateTimestamp(value, includeDate = false) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+
+  return includeDate ? date.toLocaleString() : date.toLocaleTimeString();
 }
 
 function AppleHealthHeartRateExperiment() {
@@ -142,8 +178,8 @@ function AppleHealthHeartRateExperiment() {
   return (
     <AppSectionCard className="cardio-apple-health-experiment">
       <AppSectionHeading
-        eyebrow="Experiment 1"
-        subtitle="This only checks Apple Health and requests permission to read heart rate. It does not start a Watch workout, collect samples, or save health data."
+        eyebrow="Apple Health setup"
+        subtitle="Allow read access once before using heart-rate data with a cardio timer. The app never writes to Apple Health."
         title="Apple Watch heart rate"
       />
       <p className="cardio-apple-health-experiment__status">{detail}</p>
@@ -209,6 +245,210 @@ function AppleHealthHeartRateExperiment() {
   );
 }
 
+function WorkoutHeartRateTimeline({ endAt, phases, samples, startedAt }) {
+  const startMilliseconds = Date.parse(startedAt);
+  const endMilliseconds = Date.parse(endAt);
+  if (!Number.isFinite(startMilliseconds) || !Number.isFinite(endMilliseconds)) return null;
+
+  const durationSeconds = Math.max(1, Math.round((endMilliseconds - startMilliseconds) / 1000));
+  const readings = samples
+    .map((sample) => ({
+      beatsPerMinute: Number(sample.beatsPerMinute),
+      elapsedSeconds: (Date.parse(sample.sampledAt) - startMilliseconds) / 1000,
+    }))
+    .filter((sample) => (
+      Number.isFinite(sample.beatsPerMinute) &&
+      Number.isFinite(sample.elapsedSeconds) &&
+      sample.elapsedSeconds >= 0 &&
+      sample.elapsedSeconds <= durationSeconds
+    ));
+  if (readings.length === 0) return null;
+
+  const width = 640;
+  const height = 186;
+  const chartTop = 25;
+  const chartBottom = 136;
+  const values = readings.map((sample) => sample.beatsPerMinute);
+  const minHeartRate = Math.max(0, Math.floor(Math.min(...values) / 10) * 10 - 5);
+  const maxHeartRate = Math.max(minHeartRate + 20, Math.ceil(Math.max(...values) / 10) * 10 + 5);
+  const yForHeartRate = (value) => (
+    chartBottom - ((value - minHeartRate) / (maxHeartRate - minHeartRate)) * (chartBottom - chartTop)
+  );
+  const xForElapsed = (elapsedSeconds) => (elapsedSeconds / durationSeconds) * width;
+  const path = readings.map((sample, index) => (
+    `${index === 0 ? "M" : "L"}${xForElapsed(sample.elapsedSeconds)} ${yForHeartRate(sample.beatsPerMinute)}`
+  )).join(" ");
+  let phaseStartSeconds = 0;
+  const phaseSegments = phases.map((phase) => {
+    const segment = {
+      endSeconds: Math.min(durationSeconds, phaseStartSeconds + phase.durationSeconds),
+      phase,
+      startSeconds: phaseStartSeconds,
+    };
+    phaseStartSeconds += phase.durationSeconds;
+    return segment;
+  }).filter((segment) => segment.startSeconds < durationSeconds);
+  const legendPhases = phases.filter((phase, index) => (
+    phases.findIndex((candidate) => candidate.kind === phase.kind) === index
+  ));
+
+  return (
+    <div className="cardio-heart-rate-timeline">
+      <div className="cardio-heart-rate-timeline__heading">
+        <strong>Heart rate and intervals</strong>
+        <span>{readings.length} readings · {formatWorkoutTimer(durationSeconds)} window</span>
+      </div>
+      <svg aria-label="Heart rate aligned with cardio workout phases" role="img" viewBox={`0 0 ${width} ${height}`}>
+        {phaseSegments.map(({ endSeconds, phase, startSeconds }, index) => (
+          <rect
+            fill={phase.color}
+            fillOpacity="0.17"
+            height={chartBottom - chartTop}
+            key={`${phase.kind}-${index}`}
+            width={Math.max(0, xForElapsed(endSeconds) - xForElapsed(startSeconds))}
+            x={xForElapsed(startSeconds)}
+            y={chartTop}
+          />
+        ))}
+        {[0, 0.5, 1].map((fraction) => {
+          const y = chartBottom - fraction * (chartBottom - chartTop);
+          return <line key={fraction} stroke="var(--border)" x1="0" x2={width} y1={y} y2={y} />;
+        })}
+        <path d={path} fill="none" stroke="#c8225e" strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" />
+        {readings.map((sample, index) => (
+          <circle
+            cx={xForElapsed(sample.elapsedSeconds)}
+            cy={yForHeartRate(sample.beatsPerMinute)}
+            fill="#c8225e"
+            key={index}
+            r="2.5"
+          />
+        ))}
+        <text fill="var(--text-muted)" fontSize="11" x="0" y="14">{maxHeartRate} bpm</text>
+        <text fill="var(--text-muted)" fontSize="11" x="0" y={height - 34}>{minHeartRate} bpm</text>
+        <text fill="var(--text-muted)" fontSize="11" x="0" y={height - 12}>Start</text>
+        <text fill="var(--text-muted)" fontSize="11" textAnchor="end" x={width} y={height - 12}>{formatWorkoutTimer(durationSeconds)}</text>
+      </svg>
+      <div className="cardio-heart-rate-timeline__legend">
+        {legendPhases.map((phase) => (
+          <span key={phase.kind} style={{ "--cardio-phase-color": phase.color }}>
+            {phase.label}
+          </span>
+        ))}
+      </div>
+      <p>
+        Color bands are the prescription, aligned from the phone&apos;s Start Workout tap. The line uses the Apple Watch measurement times, not when the readings reached this iPhone.
+      </p>
+    </div>
+  );
+}
+
+function WorkoutWindowHeartRateExperiment({ endAt, prescription, startedAt, timerStatus }) {
+  const [refreshIndex, setRefreshIndex] = useState(0);
+  const [heartRate, setHeartRate] = useState({ status: "idle", samples: [] });
+
+  useEffect(() => {
+    if (!startedAt || !canUseNativeAppleHealth()) return undefined;
+
+    let cancelled = false;
+    const loadSamples = async () => {
+      setHeartRate((current) => ({ ...current, status: "loading" }));
+
+      try {
+        const result = await getHeartRateSamples({
+          endDate: endAt || new Date().toISOString(),
+          startDate: startedAt,
+        });
+        if (cancelled) return;
+
+        setHeartRate({
+          queriedAt: result.queriedAt,
+          samples: Array.isArray(result.samples) ? result.samples : [],
+          status: "available",
+        });
+      } catch (error) {
+        if (cancelled) return;
+        setHeartRate({
+          error: error?.message || "Unable to read heart-rate samples from Apple Health.",
+          samples: [],
+          status: "error",
+        });
+      }
+    };
+
+    void loadSamples();
+    return () => {
+      cancelled = true;
+    };
+  }, [endAt, refreshIndex, startedAt]);
+
+  const samples = heartRate.samples || [];
+  const latestSample = samples.at(-1);
+  const sources = [...new Set(samples.map((sample) => sample.sourceName).filter(Boolean))];
+  const refreshLabel = timerStatus === "running"
+    ? "Refresh available samples"
+    : "Refresh workout-window samples";
+
+  return (
+    <div className="cardio-heart-rate-window">
+      <div>
+        <div className="cardio-heart-rate-window__title">
+          <HeartPulse aria-hidden="true" size={17} />
+          <strong>Workout-window heart rate</strong>
+        </div>
+        <p>
+          Start Apple’s Workout app on your Watch too. Readings are matched by
+          their Watch measurement time; delivery to this iPhone can lag.
+        </p>
+      </div>
+      <button
+        className="app-secondary-action"
+        disabled={heartRate.status === "loading"}
+        onClick={() => setRefreshIndex((current) => current + 1)}
+        type="button"
+      >
+        <RefreshCw size={15} />
+        {heartRate.status === "loading" ? "Checking Apple Health…" : refreshLabel}
+      </button>
+      {heartRate.status === "available" && samples.length === 0 && (
+        <p className="cardio-heart-rate-window__status">
+          No samples for this timer window yet. Keep the Watch workout running,
+          then refresh again after it has had time to sync.
+        </p>
+      )}
+      {heartRate.status === "available" && latestSample && (
+        <div className="cardio-heart-rate-window__reading">
+          <strong>{Math.round(latestSample.beatsPerMinute)} bpm</strong>
+          <span>
+            Latest of {samples.length} readings · measured {formatHeartRateTimestamp(latestSample.sampledAt)}
+          </span>
+          <small>
+            Last checked {formatHeartRateTimestamp(heartRate.queriedAt)}
+            {sources.length > 0 ? ` · ${sources.join(", ")}` : ""}
+          </small>
+        </div>
+      )}
+      {timerStatus === "stopped" && samples.length > 0 && (
+        <WorkoutHeartRateTimeline
+          endAt={endAt}
+          phases={getCardioWorkoutPhases(prescription)}
+          samples={samples}
+          startedAt={startedAt}
+        />
+      )}
+      {heartRate.status === "error" && (
+        <p className="cardio-heart-rate-window__status">{heartRate.error}</p>
+      )}
+      {timerStatus !== "running" && (
+        <p className="cardio-heart-rate-window__note">
+          Experiment only: samples are visible here for validation and are not
+          saved with this completed workout yet.
+        </p>
+      )}
+    </div>
+  );
+}
+
 const DURATION_MINUTES = Array.from({ length: 121 }, (_, index) => index);
 const DURATION_SECONDS = Array.from({ length: 60 }, (_, index) => index);
 const TREADMILL_SPEEDS = Array.from(
@@ -216,8 +456,8 @@ const TREADMILL_SPEEDS = Array.from(
   (_, index) => (3 + index / 10).toFixed(1)
 );
 const TREADMILL_INCLINES = Array.from(
-  { length: 151 },
-  (_, index) => (index / 10).toFixed(1)
+  { length: 31 },
+  (_, index) => (index / 2).toFixed(1)
 );
 const PHASE_COLOR_OPTIONS = [
   { label: "Red", value: "#dc2626" },
@@ -495,21 +735,37 @@ function PhaseEditor({ mode, onChange, phase, values }) {
 
 function WorkoutMetricPlot({ color, formatValue, label, metric, onExpand, phases, totalDuration }) {
   const values = phases.map((phase) => Number(phase.target?.[metric]));
-  if (!values.some(Number.isFinite)) return null;
+  const targetValues = values.filter(Number.isFinite);
+  if (targetValues.length === 0) return null;
 
   const width = 640;
-  const height = 104;
-  const chartTop = 22;
-  const chartBottom = 76;
-  const maxValue = Math.max(1, ...values.filter(Number.isFinite));
+  const height = 190;
+  const chartLeft = 48;
+  const chartTop = 36;
+  const chartBottom = 142;
+  const chartWidth = width - chartLeft;
+  const maxValue = Math.max(1, ...targetValues);
+  const xForElapsed = (elapsedSeconds) => chartLeft + (elapsedSeconds / totalDuration) * chartWidth;
+  const yForValue = (value) => chartBottom - (value / maxValue) * (chartBottom - chartTop);
+  const axisCandidates = [...new Map(
+    targetValues.map((value) => [formatValue(value), value])
+  ).entries()]
+    .map(([valueLabel, value]) => ({ value, valueLabel, y: yForValue(value) }))
+    .sort((left, right) => left.y - right.y);
+  const axisLabels = axisCandidates.reduce((labels, candidate) => {
+    const previous = labels.at(-1);
+    return !previous || candidate.y - previous.y >= 24
+      ? [...labels, candidate]
+      : labels;
+  }, []);
   let elapsed = 0;
   const segments = phases.map((phase, index) => {
-    const start = (elapsed / totalDuration) * width;
+    const start = xForElapsed(elapsed);
     elapsed += phase.durationSeconds;
-    const end = (elapsed / totalDuration) * width;
+    const end = xForElapsed(elapsed);
     const isSet = Number.isFinite(values[index]);
     const value = isSet ? values[index] : 0;
-    const y = chartBottom - (value / maxValue) * (chartBottom - chartTop);
+    const y = yForValue(value);
     return { end, isSet, phaseColor: phase.color, start, y };
   });
   let hasPreviousValue = false;
@@ -529,7 +785,7 @@ function WorkoutMetricPlot({ color, formatValue, label, metric, onExpand, phases
       <svg aria-label={`${label} over time`} role="img" viewBox={`0 0 ${width} ${height}`}>
         {[0, 0.5, 1].map((fraction) => {
           const y = chartBottom - fraction * (chartBottom - chartTop);
-          return <line key={fraction} stroke="var(--border)" x1="0" x2={width} y1={y} y2={y} />;
+          return <line key={fraction} stroke="var(--border)" x1={chartLeft} x2={width} y1={y} y2={y} />;
         })}
         {segments.map(({ end, isSet, phaseColor, start, y }, index) => (
           <rect
@@ -543,8 +799,13 @@ function WorkoutMetricPlot({ color, formatValue, label, metric, onExpand, phases
           />
         ))}
         <path d={path} fill="none" stroke={color} strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" />
-        <text fill="var(--text-muted)" fontSize="11" x="0" y="14">{formatValue(maxValue)}</text>
-        <text fill="var(--text-muted)" fontSize="11" textAnchor="end" x={width} y="96">{formatCardioDuration(totalDuration)}</text>
+        {axisLabels.map(({ valueLabel, y }) => (
+          <text fill="var(--text-muted)" fontSize="20" key={valueLabel} textAnchor="end" x={chartLeft - 8} y={y + 7}>
+            {valueLabel}
+          </text>
+        ))}
+        <text fill="var(--text-muted)" fontSize="20" x={chartLeft} y="178">Start</text>
+        <text fill="var(--text-muted)" fontSize="20" textAnchor="end" x={width} y="178">{formatCardioDuration(totalDuration)}</text>
       </svg>
     </div>
   );
@@ -624,7 +885,7 @@ function CardioWorkoutPreview({ mode, prescription }) {
     <div className="cardio-metric-plots">
       <WorkoutMetricPlot
         color="#3f5f7d"
-        formatValue={(value) => `${metersPerSecondToMph(value)} mph`}
+        formatValue={metersPerSecondToMph}
         label="Speed (mph)"
         metric="speedMetersPerSecond"
         onExpand={onExpand}
@@ -633,7 +894,7 @@ function CardioWorkoutPreview({ mode, prescription }) {
       />
       <WorkoutMetricPlot
         color="#408d82"
-        formatValue={(value) => `${value}%`}
+        formatValue={(value) => String(value)}
         label="Incline (%)"
         metric="gradePercent"
         onExpand={onExpand}
@@ -869,8 +1130,10 @@ export function CardioWorkoutDetail({
   const [startedAt, setStartedAt] = useState(null);
   const [timerStatus, setTimerStatus] = useState("idle");
   const [timerStartedAt, setTimerStartedAt] = useState(null);
+  const [timerStoppedAt, setTimerStoppedAt] = useState(null);
   const [elapsedBeforeRunSeconds, setElapsedBeforeRunSeconds] = useState(0);
   const [timerNow, setTimerNow] = useState(() => Date.now());
+  const intervalTimerPhaseRef = useRef(null);
   const [notes, setNotes] = useState("");
   const [results, setResults] = useState({
     averageSpeedMph: "",
@@ -900,6 +1163,25 @@ export function CardioWorkoutDetail({
   const elapsedTimerSeconds = getElapsedTimerSeconds(timerNow);
   const isStarted = timerStatus !== "idle";
   const targetMode = getExerciseTargetMode(template.exercise);
+  const intervalTimerState = useMemo(
+    () => getCardioIntervalTimerState(template.prescription, elapsedTimerSeconds),
+    [elapsedTimerSeconds, template.prescription]
+  );
+  const intervalPhase = intervalTimerState.phase;
+  const intervalTimerLabel = intervalTimerState.completed
+    ? "Interval timer"
+    : intervalPhase
+      ? `${intervalPhase.label} timer`
+      : "Interval timer";
+  const intervalTimerDetail = intervalTimerState.completed
+    ? "Prescription complete"
+    : intervalPhase?.index
+      ? `Round ${intervalPhase.index}`
+      : intervalPhase
+        ? `Phase ${intervalTimerState.phaseIndex + 1}`
+        : "No phase timings";
+  const intervalTimerColor = intervalPhase?.color || "var(--text-muted)";
+  const currentActivity = formatCurrentCardioActivity(intervalPhase, targetMode);
   const templateHistory = history
     .filter((log) => String(log.templateId) === String(template.id))
     .sort((left, right) =>
@@ -914,12 +1196,45 @@ export function CardioWorkoutDetail({
     return () => window.clearInterval(intervalId);
   }, [timerStatus]);
 
+  useEffect(() => {
+    if (!startedAt) {
+      intervalTimerPhaseRef.current = null;
+      return;
+    }
+
+    const phaseKey = intervalTimerState.completed
+      ? "complete"
+      : intervalPhase
+        ? String(intervalTimerState.phaseIndex)
+        : "unconfigured";
+    const previous = intervalTimerPhaseRef.current;
+
+    if (!previous || previous.runId !== startedAt) {
+      intervalTimerPhaseRef.current = { phaseKey, runId: startedAt };
+      return;
+    }
+
+    if (previous.phaseKey === phaseKey) return;
+
+    intervalTimerPhaseRef.current = { phaseKey, runId: startedAt };
+    if (timerStatus === "running" && phaseKey !== "unconfigured") {
+      void triggerNativeIntervalBoundaryAlert();
+    }
+  }, [
+    intervalPhase,
+    intervalTimerState.completed,
+    intervalTimerState.phaseIndex,
+    startedAt,
+    timerStatus,
+  ]);
+
   const startTimer = () => {
     const now = new Date();
     setStartedAt(now.toISOString());
     setElapsedBeforeRunSeconds(0);
     setTimerNow(now.getTime());
     setTimerStartedAt(now.toISOString());
+    setTimerStoppedAt(null);
     setTimerStatus("running");
   };
 
@@ -928,6 +1243,9 @@ export function CardioWorkoutDetail({
     setElapsedBeforeRunSeconds(getElapsedTimerSeconds(now));
     setTimerNow(now);
     setTimerStartedAt(null);
+    if (nextStatus === "stopped") {
+      setTimerStoppedAt(new Date(now).toISOString());
+    }
     setTimerStatus(nextStatus);
   };
 
@@ -944,6 +1262,7 @@ export function CardioWorkoutDetail({
     setElapsedBeforeRunSeconds(0);
     setTimerNow(now.getTime());
     setTimerStartedAt(now.toISOString());
+    setTimerStoppedAt(null);
     setTimerStatus("running");
   };
 
@@ -1034,16 +1353,33 @@ export function CardioWorkoutDetail({
       ) : (
         <>
           <div className="app-section-card cardio-workout-timer" aria-live="polite">
-            <div className="cardio-workout-timer__display">
-              <span>Workout timer</span>
-              <strong>{formatWorkoutTimer(elapsedTimerSeconds)}</strong>
-              <small>
-                {timerStatus === "running"
-                  ? "Running"
-                  : timerStatus === "paused"
-                    ? "Paused"
-                    : "Stopped"}
-              </small>
+            <div className="cardio-workout-timer__displays">
+              <div className="cardio-workout-timer__display">
+                <span>Workout timer</span>
+                <strong>{formatWorkoutTimer(elapsedTimerSeconds)}</strong>
+                <small>
+                  {timerStatus === "running"
+                    ? "Running"
+                    : timerStatus === "paused"
+                      ? "Paused"
+                      : "Stopped"}
+                </small>
+              </div>
+              <div
+                className="cardio-workout-timer__display cardio-workout-timer__interval"
+                style={{ "--interval-phase-color": intervalTimerColor }}
+              >
+                <span>{intervalTimerLabel}</span>
+                <strong>{formatWorkoutTimer(intervalTimerState.remainingSeconds)}</strong>
+                <small>{intervalTimerDetail}</small>
+              </div>
+            </div>
+            <div
+              className="cardio-workout-timer__activity"
+              style={{ "--interval-phase-color": intervalTimerColor }}
+            >
+              <span>Current activity</span>
+              <strong>{currentActivity}</strong>
             </div>
             <div className="cardio-workout-timer__controls">
               {timerStatus === "running" && (
@@ -1073,6 +1409,14 @@ export function CardioWorkoutDetail({
               )}
             </div>
           </div>
+          {canUseNativeAppleHealth() && (
+            <WorkoutWindowHeartRateExperiment
+              endAt={timerStoppedAt}
+              prescription={template.prescription}
+              startedAt={startedAt}
+              timerStatus={timerStatus}
+            />
+          )}
           <div className="app-section-card" style={{ display: "grid", gap: "14px" }}>
             <div>
               <h2 style={{ fontSize: "17px", margin: 0 }}>Completion details</h2>

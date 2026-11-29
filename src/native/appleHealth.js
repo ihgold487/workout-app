@@ -29,3 +29,11 @@ export async function getLatestHeartRate() {
 
   return AppleHealth.getLatestHeartRate();
 }
+
+export async function getHeartRateSamples({ endDate, startDate }) {
+  if (!canUseNativeAppleHealth()) {
+    return { queriedAt: new Date().toISOString(), samples: [] };
+  }
+
+  return AppleHealth.getHeartRateSamples({ endDate, startDate });
+}

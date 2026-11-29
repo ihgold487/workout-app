@@ -267,16 +267,28 @@ exercise library record.
 - Unequal/custom HIIT sequences beyond the repeated work/recovery pattern.
 - GPS routes, maps, or automatic device synchronization.
 - Per-interval actual metric capture.
-- A live in-app HIIT timer.
 
 Those remain compatible future directions, not omissions from the data model.
 
-## Planned enhancement: built-in HIIT runner
+## Initial implementation: built-in interval runner
 
-After the create, complete, and history loop is proven, add a native-backed
-HIIT runner to the app. It should run the template's warm-up, repeated
-work/recovery pair, and cool-down; provide reliable cues while the app is
-backgrounded; and write completion and interval results directly to the cardio
+The active cardio view has an initial in-app interval runner beside its overall
+workout timer. It follows the template's warm-up, every work/recovery pair
+(including the final recovery), and cool-down. The active phase counts down,
+uses the phase's chosen color, changes its visible activity label, and plays
+the existing double-whistle plus haptic at each transition. Pause, resume, and
+restart operate both timers together; the overall timer can continue after the
+prescribed phases complete.
+
+This initial runner is foreground-oriented. It is intentionally not yet a
+background-reliable native execution system, Live Activity, or source of saved
+per-interval actuals. Those remain later enhancements rather than requirements
+for using the cardio timer.
+
+## Planned enhancement: interval execution and telemetry
+
+A later native-backed runner should provide reliable cues while the app is
+backgrounded and write completion and interval results directly to the cardio
 log. This avoids a dependency on a third-party interval-timer API. Apple Watch
 / WorkoutKit can be evaluated as an optional later execution surface, not a
 requirement for the standalone cardio model.
@@ -298,25 +310,41 @@ advanced analysis remain separate future UI decisions.
 
 ### Apple Watch heart-rate experiment
 
-The first controlled Apple Watch experiment is intentionally permission-only.
-On iPhone, a small native Apple Health bridge checks HealthKit availability and
-requests read access for heart-rate data. It does not yet create a Watch app,
-start an `HKWorkoutSession`, query HealthKit, persist samples, or modify cardio
-logs. Apple does not disclose whether an app was granted read access, so the
-experiment directs the user to confirm the setting in Health > Sharing > Apps
-> Workout.
+The first iPhone experiment requested read access for Apple Health heart-rate
+data. It was completed: HealthKit is enabled and Heart Rate has Full Access in
+the Health app. The follow-up latest-sample check also succeeded, displaying a
+recent Apple Watch BPM and its timestamp without writing any health or workout
+data.
 
-This permission experiment was completed on iPhone: the app launched with the
-HealthKit capability and Heart Rate was explicitly set to Full Access in the
-Health app. The app still has not queried or persisted any health data.
+A separately isolated Watch-app experiment was built to start a disposable
+HealthKit workout and show live heart rate. Physical deployment is currently
+blocked by a Watch transport failure after successful builds. It remains
+outside the iPhone app, widget, database, and cardio logs; it is not a
+prerequisite for the next experiment.
 
-The on-demand latest-sample experiment was completed: a latest heart-rate
-sample and timestamp were displayed from the Apple Watch heart-rate experiment
-card on a cardio-workout preview, with no persistence. This verifies actual
-read access before a later, larger watchOS companion experiment to start a test
-workout session and display live heart rate. Only after live delivery is proven
-should the app retain a compact timestamped heart-rate series alongside summary
-values on a completed cardio log.
+The current controlled experiment uses the Watch's built-in Workout app
+alongside the app's iPhone cardio timer. While the timer is running (and again
+after it stops), the iPhone queries HealthKit for heart-rate samples whose
+**original measurement timestamps** fall within the timer window. The
+experimental UI shows the sample count, latest BPM, source, sample timestamp,
+and query time; it writes nothing to a cardio log, local storage, Supabase, or
+Apple Health.
+
+After the timer is stopped and samples arrive, the same experimental screen
+also renders a temporary heart-rate line against colored prescribed-phase
+bands. The chart uses the phone timer's start/stop window and the Watch sample
+timestamps; it is intentionally lost when the active workout screen is left.
+This makes it possible to validate timing and delivery before any telemetry is
+persisted with a completed workout.
+
+This separates timing accuracy from delivery latency: interval comparisons must
+use the Watch-measured timestamp, never the time the iPhone received the
+sample. Sync can still be delayed or incomplete, and Apple does not promise a
+fixed sample cadence. For HIIT, later analysis must also account for normal
+physiological heart-rate lag after changes in effort. Only after several real
+workouts establish the observed timing and completeness should a later phase
+persist timestamped samples and reconcile late arrivals with completed cardio
+logs.
 
 ## Planned enhancement: MapMyRun import
 

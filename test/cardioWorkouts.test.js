@@ -5,6 +5,7 @@ import {
   calculateCardioWorkoutDuration,
   createCardioWorkoutLog,
   getCardioExercises,
+  getCardioIntervalTimerState,
   getCardioWorkoutPhases,
   normalizeCardioPrescription,
   normalizeCardioResults,
@@ -80,6 +81,41 @@ test("calculates HIIT duration using complete work and recovery pairs", () => {
       "Cool-down",
     ]
   );
+});
+
+test("advances the interval timer through every HIIT work and recovery pair", () => {
+  const prescription = normalizeCardioPrescription({
+    format: CARDIO_WORKOUT_FORMATS.hiit,
+    values: {
+      cooldownDurationSeconds: "20",
+      recoveryDurationSeconds: "15",
+      rounds: "2",
+      warmupDurationSeconds: "10",
+      workDurationSeconds: "30",
+    },
+  });
+
+  const warmup = getCardioIntervalTimerState(prescription, 0);
+  assert.equal(warmup.phase.label, "Warm-up");
+  assert.equal(warmup.remainingSeconds, 10);
+
+  const firstWork = getCardioIntervalTimerState(prescription, 10);
+  assert.equal(firstWork.phase.kind, "work");
+  assert.equal(firstWork.phase.index, 1);
+  assert.equal(firstWork.remainingSeconds, 30);
+
+  const firstRecovery = getCardioIntervalTimerState(prescription, 40);
+  assert.equal(firstRecovery.phase.kind, "recovery");
+  assert.equal(firstRecovery.phase.index, 1);
+  assert.equal(firstRecovery.remainingSeconds, 15);
+
+  const secondWork = getCardioIntervalTimerState(prescription, 55);
+  assert.equal(secondWork.phase.kind, "work");
+  assert.equal(secondWork.phase.index, 2);
+
+  const completed = getCardioIntervalTimerState(prescription, 120);
+  assert.equal(completed.completed, true);
+  assert.equal(completed.remainingSeconds, 0);
 });
 
 test("persists the selected color for each cardio phase", () => {

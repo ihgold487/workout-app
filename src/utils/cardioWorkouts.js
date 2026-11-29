@@ -248,6 +248,38 @@ export function getCardioWorkoutPhases(prescription = {}) {
   return phases;
 }
 
+export function getCardioIntervalTimerState(
+  prescription = {},
+  elapsedSeconds = 0
+) {
+  const phases = getCardioWorkoutPhases(prescription);
+  const elapsed = Math.max(0, Math.floor(Number(elapsedSeconds) || 0));
+  let phaseEndSeconds = 0;
+
+  for (let phaseIndex = 0; phaseIndex < phases.length; phaseIndex += 1) {
+    const phase = phases[phaseIndex];
+    phaseEndSeconds += phase.durationSeconds;
+
+    if (elapsed < phaseEndSeconds) {
+      return {
+        completed: false,
+        phase,
+        phaseEndSeconds,
+        phaseIndex,
+        remainingSeconds: phaseEndSeconds - elapsed,
+      };
+    }
+  }
+
+  return {
+    completed: phases.length > 0,
+    phase: null,
+    phaseEndSeconds,
+    phaseIndex: phases.length,
+    remainingSeconds: 0,
+  };
+}
+
 export function normalizeCardioResults(values = {}) {
   return compactObject({
     averageSpeedMetersPerSecond: mphToMetersPerSecond(values.averageSpeedMph),
