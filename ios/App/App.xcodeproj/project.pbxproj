@@ -30,6 +30,8 @@
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		50C0A00128B16A3000010001 /* coach-whistle.wav in Resources */ = {isa = PBXBuildFile; fileRef = 50C0A00328B16A3000010001 /* coach-whistle.wav */; };
 		50C0A00228B16A3000010001 /* coach-whistle.wav in Resources */ = {isa = PBXBuildFile; fileRef = 50C0A00328B16A3000010001 /* coach-whistle.wav */; };
+		B10000000000000000000001 /* WorkoutWatchExperimentApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002 /* WorkoutWatchExperimentApp.swift */; };
+		B10000000000000000000003 /* WorkoutWatchExperiment.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004 /* WorkoutWatchExperiment.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A084ECDBA7D38E1E42DFC39D /* Pods_App.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AF277DCFFFF123FFC6DF26C7 /* Pods_App.framework */; };
 /* End PBXBuildFile section */
 
@@ -40,6 +42,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 50A10A7328B16A3000010001;
 			remoteInfo = RestTimerWidget;
+		};
+		B10000000000000000000005 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B10000000000000000000006;
+			remoteInfo = WorkoutWatchExperiment;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -53,6 +62,17 @@
 				50A10A6E28B16A3000010001 /* RestTimerWidget.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B10000000000000000000007 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 16;
+			files = (
+				B10000000000000000000003 /* WorkoutWatchExperiment.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -80,6 +100,10 @@
 		50F1A10128B16A3000010001 /* ProvisioningExpiryPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProvisioningExpiryPlugin.swift; sourceTree = "<group>"; };
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
 		50C0A00328B16A3000010001 /* coach-whistle.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "coach-whistle.wav"; sourceTree = "<group>"; };
+		B10000000000000000000002 /* WorkoutWatchExperimentApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutWatchExperimentApp.swift; sourceTree = "<group>"; };
+		B10000000000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B10000000000000000000009 /* WorkoutWatchExperiment.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = WorkoutWatchExperiment.entitlements; sourceTree = "<group>"; };
+		B10000000000000000000004 /* WorkoutWatchExperiment.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WorkoutWatchExperiment.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AF277DCFFFF123FFC6DF26C7 /* Pods_App.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_App.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		AF51FD2D460BCFE21FA515B2 /* Pods-App.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-App.release.xcconfig"; path = "Pods/Target Support Files/Pods-App/Pods-App.release.xcconfig"; sourceTree = "<group>"; };
 		FC68EB0AF532CFC21C3344DD /* Pods-App.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-App.debug.xcconfig"; path = "Pods/Target Support Files/Pods-App/Pods-App.debug.xcconfig"; sourceTree = "<group>"; };
@@ -92,6 +116,13 @@
 			files = (
 				50A10A8328B16A3000010001 /* SpotifyiOS in Frameworks */,
 				A084ECDBA7D38E1E42DFC39D /* Pods_App.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B1000000000000000000000D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -118,6 +149,7 @@
 			children = (
 				504EC3061FED79650016851F /* App */,
 				50A10A6C28B16A3000010001 /* RestTimerWidget */,
+				B1000000000000000000000A /* WorkoutWatchExperiment */,
 				504EC3051FED79650016851F /* Products */,
 				7F8756D8B27F46E3366F6CEA /* Pods */,
 				27E2DDA53C4D2A4D1A88CE4A /* Frameworks */,
@@ -129,6 +161,7 @@
 			children = (
 				504EC3041FED79650016851F /* App.app */,
 				50A10A6D28B16A3000010001 /* RestTimerWidget.appex */,
+				B10000000000000000000004 /* WorkoutWatchExperiment.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -167,6 +200,16 @@
 			path = RestTimerWidget;
 			sourceTree = "<group>";
 		};
+		B1000000000000000000000A /* WorkoutWatchExperiment */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000000000000000002 /* WorkoutWatchExperimentApp.swift */,
+				B10000000000000000000008 /* Info.plist */,
+				B10000000000000000000009 /* WorkoutWatchExperiment.entitlements */,
+			);
+			path = WorkoutWatchExperiment;
+			sourceTree = "<group>";
+		};
 		7F8756D8B27F46E3366F6CEA /* Pods */ = {
 			isa = PBXGroup;
 			children = (
@@ -189,11 +232,13 @@
 				504EC3021FED79650016851F /* Resources */,
 				9592DBEFFC6D2A0C8D5DEB22 /* [CP] Embed Pods Frameworks */,
 				50A10A6F28B16A3000010001 /* Embed App Extensions */,
+				B10000000000000000000007 /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				50A10A7728B16A3000010001 /* PBXTargetDependency */,
+				B1000000000000000000000F /* PBXTargetDependency */,
 			);
 			name = App;
 			packageProductDependencies = (
@@ -220,6 +265,23 @@
 			productReference = 50A10A6D28B16A3000010001 /* RestTimerWidget.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		B10000000000000000000006 /* WorkoutWatchExperiment */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B1000000000000000000000B /* Build configuration list for PBXNativeTarget "WorkoutWatchExperiment" */;
+			buildPhases = (
+				B1000000000000000000000C /* Sources */,
+				B1000000000000000000000D /* Frameworks */,
+				B1000000000000000000000E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = WorkoutWatchExperiment;
+			productName = WorkoutWatchExperiment;
+			productReference = B10000000000000000000004 /* WorkoutWatchExperiment.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -237,6 +299,15 @@
 					50A10A7328B16A3000010001 = {
 						CreatedOnToolsVersion = 17.0;
 						ProvisioningStyle = Automatic;
+					};
+					B10000000000000000000006 = {
+						CreatedOnToolsVersion = 16.0;
+						ProvisioningStyle = Automatic;
+						SystemCapabilities = {
+							com.apple.HealthKit = {
+								enabled = 1;
+							};
+						};
 					};
 				};
 			};
@@ -258,6 +329,7 @@
 			targets = (
 				504EC3031FED79650016851F /* App */,
 				50A10A7328B16A3000010001 /* RestTimerWidget */,
+				B10000000000000000000006 /* WorkoutWatchExperiment */,
 			);
 		};
 /* End PBXProject section */
@@ -283,6 +355,13 @@
 			files = (
 				50C0A00228B16A3000010001 /* coach-whistle.wav in Resources */,
 				50A10A7F28B16A3000010001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B1000000000000000000000E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -351,6 +430,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B1000000000000000000000C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B10000000000000000000001 /* WorkoutWatchExperimentApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -358,6 +445,11 @@
 			isa = PBXTargetDependency;
 			target = 50A10A7328B16A3000010001 /* RestTimerWidget */;
 			targetProxy = 50A10A7628B16A3000010001 /* PBXContainerItemProxy */;
+		};
+		B1000000000000000000000F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B10000000000000000000006 /* WorkoutWatchExperiment */;
+			targetProxy = B10000000000000000000005 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -510,6 +602,7 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
 			};
 			name = Debug;
 		};
@@ -533,6 +626,7 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
 			};
 			name = Release;
 		};
@@ -586,6 +680,56 @@
 			};
 			name = Release;
 		};
+		B10000000000000000000010 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = WorkoutWatchExperiment/WorkoutWatchExperiment.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = 3X36BVV32A;
+				INFOPLIST_FILE = WorkoutWatchExperiment/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ihgold487.workoutapp.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = NO;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		B10000000000000000000011 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = WorkoutWatchExperiment/WorkoutWatchExperiment.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = 3X36BVV32A;
+				INFOPLIST_FILE = WorkoutWatchExperiment/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ihgold487.workoutapp.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = NO;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -612,6 +756,15 @@
 			buildConfigurations = (
 				50A10A7828B16A3000010001 /* Debug */,
 				50A10A7928B16A3000010001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B1000000000000000000000B /* Build configuration list for PBXNativeTarget "WorkoutWatchExperiment" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B10000000000000000000010 /* Debug */,
+				B10000000000000000000011 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
