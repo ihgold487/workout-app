@@ -15,6 +15,7 @@
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		50A10A5F28B16A3000010001 /* MainViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A10A5E28B16A3000010001 /* MainViewController.swift */; };
 		50A10A6128B16A3000010001 /* WorkoutIdleTimerPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A10A6028B16A3000010001 /* WorkoutIdleTimerPlugin.swift */; };
+		50A10A9128B16A3000010001 /* AppleHealthPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A10A9028B16A3000010001 /* AppleHealthPlugin.swift */; };
 		50A10A6328B16A3000010001 /* PickerHapticsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A10A6228B16A3000010001 /* PickerHapticsPlugin.swift */; };
 		50A10A6528B16A3000010001 /* RestTimerActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A10A6428B16A3000010001 /* RestTimerActivityAttributes.swift */; };
 		50A10A6628B16A3000010001 /* RestTimerActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A10A6428B16A3000010001 /* RestTimerActivityAttributes.swift */; };
@@ -88,6 +89,7 @@
 		504EC3131FED79650016851F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		50A10A5E28B16A3000010001 /* MainViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainViewController.swift; sourceTree = "<group>"; };
 		50A10A6028B16A3000010001 /* WorkoutIdleTimerPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutIdleTimerPlugin.swift; sourceTree = "<group>"; };
+		50A10A9028B16A3000010001 /* AppleHealthPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleHealthPlugin.swift; sourceTree = "<group>"; };
 		50A10A6228B16A3000010001 /* PickerHapticsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickerHapticsPlugin.swift; sourceTree = "<group>"; };
 		50A10A6428B16A3000010001 /* RestTimerActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestTimerActivityAttributes.swift; sourceTree = "<group>"; };
 		50A10A6728B16A3000010001 /* RestTimerLiveActivityPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestTimerLiveActivityPlugin.swift; sourceTree = "<group>"; };
@@ -173,6 +175,7 @@
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				50A10A5E28B16A3000010001 /* MainViewController.swift */,
 				50A10A6028B16A3000010001 /* WorkoutIdleTimerPlugin.swift */,
+				50A10A9028B16A3000010001 /* AppleHealthPlugin.swift */,
 				50A10A6228B16A3000010001 /* PickerHapticsPlugin.swift */,
 				50F1A10128B16A3000010001 /* ProvisioningExpiryPlugin.swift */,
 				50A10A8028B16A3000010001 /* SpotifyPlaybackPlugin.swift */,
@@ -295,6 +298,11 @@
 						CreatedOnToolsVersion = 9.2;
 						LastSwiftMigration = 1100;
 						ProvisioningStyle = Automatic;
+						SystemCapabilities = {
+							com.apple.HealthKit = {
+								enabled = 1;
+							};
+						};
 					};
 					50A10A7328B16A3000010001 = {
 						CreatedOnToolsVersion = 17.0;
@@ -411,6 +419,7 @@
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				50A10A5F28B16A3000010001 /* MainViewController.swift in Sources */,
 				50A10A6128B16A3000010001 /* WorkoutIdleTimerPlugin.swift in Sources */,
+				50A10A9128B16A3000010001 /* AppleHealthPlugin.swift in Sources */,
 				50A10A6328B16A3000010001 /* PickerHapticsPlugin.swift in Sources */,
 				50F1A10228B16A3000010001 /* ProvisioningExpiryPlugin.swift in Sources */,
 				50A10A8128B16A3000010001 /* SpotifyPlaybackPlugin.swift in Sources */,
@@ -586,6 +595,7 @@
 			baseConfigurationReference = FC68EB0AF532CFC21C3344DD /* Pods-App.debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = 3X36BVV32A;
@@ -611,6 +621,7 @@
 			baseConfigurationReference = AF51FD2D460BCFE21FA515B2 /* Pods-App.release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = 3X36BVV32A;
@@ -634,6 +645,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = RestTimerWidget/RestTimerWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = 3X36BVV32A;
@@ -660,6 +672,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = RestTimerWidget/RestTimerWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = 3X36BVV32A;

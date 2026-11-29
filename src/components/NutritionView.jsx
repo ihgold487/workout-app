@@ -58,6 +58,7 @@ import {
   canUseNativeCreatineNotifications,
   scheduleNativeCreatineNotifications,
 } from "../native/creatineReminderNotifications";
+import { publishCreatineReminderWidget } from "../native/homeScreenWidget";
 import { triggerNativePickerSelectionHaptic } from "../native/pickerHaptics";
 
 const NUTRITION_LOG_KEY = "nutritionLogEntries";
@@ -4087,7 +4088,7 @@ function includesCreatine(value) {
   return /\bcreatine\b/i.test(String(value || ""));
 }
 
-export default function NutritionView({ session = null }) {
+export default function NutritionView({ openBodyWeightRequest = 0, session = null }) {
   const signedInUserId = session?.user?.id || null;
   const nutritionStorageKey = useMemo(
     () => getNutritionLogStorageKey(signedInUserId),
@@ -4182,6 +4183,13 @@ export default function NutritionView({ session = null }) {
   const [weightSyncStatus, setWeightSyncStatus] = useState("");
   const [weightSheetOpen, setWeightSheetOpen] = useState(false);
   const [weightPickerOpen, setWeightPickerOpen] = useState(false);
+  const [weightPickerRequest, setWeightPickerRequest] = useState(null);
+
+  useEffect(() => {
+    if (openBodyWeightRequest) {
+      setWeightSheetOpen(true);
+    }
+  }, [openBodyWeightRequest]);
   const [foodSearchQuery, setFoodSearchQuery] = useState("");
   const [foodSearchSource, setFoodSearchSource] = useState("fatsecret");
   const [foodAutocompleteSuggestions, setFoodAutocompleteSuggestions] = useState([]);
@@ -4323,6 +4331,23 @@ export default function NutritionView({ session = null }) {
     return () => window.clearInterval(intervalId);
   }, []);
 
+  const todayKey = getTodayKey();
+  const todayEntries = useMemo(
+    () => entries.filter((entry) => entry.date === todayKey),
+    [entries, todayKey]
+  );
+  const todayRecipeIds = useMemo(
+    () =>
+      [
+        ...new Set(
+          todayEntries
+            .map((entry) => entry.recipeId)
+            .filter(Boolean)
+            .map(String)
+        ),
+      ].sort(),
+    [todayEntries]
+  );
   const dayEntries = useMemo(
     () => entries.filter((entry) => entry.date === selectedDate),
     [entries, selectedDate]
@@ -4390,6 +4415,21 @@ export default function NutritionView({ session = null }) {
   const creatineAutoDetected = creatineFoodDetected || creatineRecipeDetected;
   const creatineManuallyChecked = Boolean(dailyCreatineLog[selectedDate]);
   const creatineTaken = creatineAutoDetected || creatineManuallyChecked;
+  const todayCreatineTaken = useMemo(
+    () =>
+      Boolean(dailyCreatineLog[todayKey]) ||
+      todayEntries.some(
+        (entry) =>
+          includesCreatine(entry.name) ||
+          includesCreatine(entry.servingDescription)
+      ) ||
+      todayRecipeIds.some((recipeId) => recipeCreatineById[recipeId]),
+    [dailyCreatineLog, recipeCreatineById, todayEntries, todayKey, todayRecipeIds]
+  );
+  const creatineDetectionRecipeIds = useMemo(
+    () => [...new Set([...dayRecipeIds, ...todayRecipeIds])].sort(),
+    [dayRecipeIds, todayRecipeIds]
+  );
   const creatineReminderSkippedDates = useMemo(() => {
     const dates = new Set(Object.keys(dailyCreatineLog));
 
@@ -4419,6 +4459,22 @@ export default function NutritionView({ session = null }) {
   );
   const [creatineReminderHours, creatineReminderMinutes] =
     dailyCreatineReminderTime.split(":").map(Number);
+
+  useEffect(() => {
+    void publishCreatineReminderWidget(
+      JSON.stringify({
+        enabled: dailyCreatineReminderEnabled,
+        reminderTime: dailyCreatineReminderTime,
+        takenDate: todayKey,
+        takenToday: todayCreatineTaken,
+      })
+    );
+  }, [
+    dailyCreatineReminderEnabled,
+    dailyCreatineReminderTime,
+    todayCreatineTaken,
+    todayKey,
+  ]);
 
   useEffect(() => {
     if (!canUseNativeCreatineNotifications()) {
@@ -4690,7 +4746,7 @@ export default function NutritionView({ session = null }) {
 
   useEffect(() => {
     if (
-      dayRecipeIds.length === 0 ||
+      creatineDetectionRecipeIds.length === 0 ||
       !session?.user?.id ||
       !isSupabaseConfigured
     ) {
@@ -4704,7 +4760,7 @@ export default function NutritionView({ session = null }) {
       const entriesByRecipeId = {};
 
       await Promise.all(
-        dayRecipeIds.map(async (recipeId) => {
+        creatineDetectionRecipeIds.map(async (recipeId) => {
           try {
             const ingredients = await fetchSupplementalRecipeIngredients(recipeId);
             entriesByRecipeId[recipeId] = ingredients.some((ingredient) =>
@@ -4727,7 +4783,7 @@ export default function NutritionView({ session = null }) {
     return () => {
       cancelled = true;
     };
-  }, [dayRecipeIds, session]);
+  }, [creatineDetectionRecipeIds, session]);
 
   useEffect(() => {
     let cancelled = false;
@@ -7421,20 +7477,33 @@ export default function NutritionView({ session = null }) {
           entries={bodyWeightEntries}
           onClose={() => {
             setWeightSheetOpen(false);
+            setWeightPickerRequest(null);
           }}
           onDelete={removeBodyWeight}
+          onRequestWeightPicker={setWeightPickerRequest}
           onSave={saveBodyWeight}
         />
       )}
 
       <WeightPickerModal
         increment={0.1}
-        isOpen={weightPickerOpen}
-        onClose={() => setWeightPickerOpen(false)}
-        onSelect={(value) => saveBodyWeight(selectedDate, value)}
+        isOpen={weightPickerOpen || Boolean(weightPickerRequest)}
+        onClose={() => {
+          setWeightPickerOpen(false);
+          setWeightPickerRequest(null);
+        }}
+        onSelect={(value) => {
+          if (weightPickerRequest) {
+            weightPickerRequest.onSelect(value);
+            setWeightPickerRequest(null);
+            return;
+          }
+
+          saveBodyWeight(selectedDate, value);
+        }}
         range={50}
         title="Select body weight"
-        value={latestBodyWeight?.weight || ""}
+        value={weightPickerRequest?.value ?? latestBodyWeight?.weight ?? ""}
         zIndex={2350}
       />
 

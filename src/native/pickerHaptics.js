@@ -76,6 +76,21 @@ export async function triggerNativeSetCompletionHaptic() {
   }
 }
 
+export async function triggerNativeIntervalBoundaryAlert() {
+  if (!canUseNativePickerHaptics()) {
+    navigator.vibrate?.([200, 100, 200]);
+    return false;
+  }
+
+  try {
+    await PickerHaptics.intervalBoundary();
+    return true;
+  } catch (error) {
+    console.warn("Native interval alert failed:", error);
+    return false;
+  }
+}
+
 export async function triggerNativeWorkoutCompletionHaptic() {
   if (!canUseNativePickerHaptics()) {
     return false;

@@ -10,6 +10,14 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
+			<string>com.ihgold487.workoutapp.widget</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>workout</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
 			<string>com.ihgold487.workoutapp.spotify</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
@@ -39,6 +47,8 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan food barcodes and capture recipe images.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Workout can read heart-rate data from Apple Health when you choose to connect an Apple Watch workout.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>
