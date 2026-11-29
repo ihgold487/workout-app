@@ -109,6 +109,19 @@ function formatHeartRateTimestamp(value, includeDate = false) {
   return includeDate ? date.toLocaleString() : date.toLocaleTimeString();
 }
 
+function formatHeartRateSummary(heartRate) {
+  const average = Number(heartRate?.averageBeatsPerMinute);
+  const minimum = Number(heartRate?.minimumBeatsPerMinute);
+  const maximum = Number(heartRate?.maximumBeatsPerMinute);
+
+  if (!Number.isFinite(average)) return null;
+
+  const range = Number.isFinite(minimum) && Number.isFinite(maximum)
+    ? ` · ${Math.round(minimum)}–${Math.round(maximum)} bpm`
+    : "";
+  return `${Math.round(average)} bpm avg${range}`;
+}
+
 function AppleHealthHeartRateExperiment() {
   const [status, setStatus] = useState({ checked: false });
   const [isRequesting, setIsRequesting] = useState(false);
@@ -441,8 +454,9 @@ function WorkoutWindowHeartRateExperiment({ endAt, prescription, startedAt, time
       )}
       {timerStatus !== "running" && (
         <p className="cardio-heart-rate-window__note">
-          Experiment only: samples are visible here for validation and are not
-          saved with this completed workout yet.
+          The samples available when you complete this workout are saved with
+          the completed cardio log. Wait for Watch readings to sync, then
+          refresh before saving if needed.
         </p>
       )}
     </div>
@@ -1133,6 +1147,7 @@ export function CardioWorkoutDetail({
   const [timerStoppedAt, setTimerStoppedAt] = useState(null);
   const [elapsedBeforeRunSeconds, setElapsedBeforeRunSeconds] = useState(0);
   const [timerNow, setTimerNow] = useState(() => Date.now());
+  const [isSaving, setIsSaving] = useState(false);
   const intervalTimerPhaseRef = useRef(null);
   const [notes, setNotes] = useState("");
   const [results, setResults] = useState({
@@ -1264,6 +1279,35 @@ export function CardioWorkoutDetail({
     setTimerStartedAt(now.toISOString());
     setTimerStoppedAt(null);
     setTimerStatus("running");
+  };
+
+  const completeWorkout = async () => {
+    if (isSaving) return;
+
+    setIsSaving(true);
+    let heartRateSamples = [];
+
+    if (canUseNativeAppleHealth() && startedAt) {
+      try {
+        const result = await getHeartRateSamples({
+          endDate: new Date().toISOString(),
+          startDate: startedAt,
+        });
+        heartRateSamples = Array.isArray(result.samples) ? result.samples : [];
+      } catch {
+        // The cardio workout itself remains valid if Apple Health is
+        // unavailable or Watch samples have not reached the iPhone yet.
+      }
+    }
+
+    onComplete(createCardioWorkoutLog(
+      template,
+      results,
+      notes,
+      startedAt,
+      getElapsedTimerSeconds(),
+      heartRateSamples
+    ));
   };
 
   return (
@@ -1448,16 +1492,11 @@ export function CardioWorkoutDetail({
           </div>
           <button
             className="app-primary-action"
-            onClick={() => onComplete(createCardioWorkoutLog(
-              template,
-              results,
-              notes,
-              startedAt,
-              getElapsedTimerSeconds()
-            ))}
+            disabled={isSaving}
+            onClick={completeWorkout}
             type="button"
           >
-            <Save size={17} /> Complete and save workout
+            <Save size={17} /> {isSaving ? "Saving workout…" : "Complete and save workout"}
           </button>
         </>
       )}
@@ -1471,6 +1510,8 @@ export function CompletedCardioWorkoutSheet({ onClose, workout, zIndex = 2200 })
   }
 
   const results = workout.results || {};
+  const heartRate = results.heartRate || null;
+  const heartRateSummary = formatHeartRateSummary(heartRate);
   const resultDetails = [
     ["Duration", formatCardioDuration(results.durationSeconds)],
     [
@@ -1495,6 +1536,7 @@ export function CompletedCardioWorkoutSheet({ onClose, workout, zIndex = 2200 })
     ["Resistance", results.resistance != null ? String(results.resistance) : null],
     ["Calories", results.caloriesKilocalories ? `${results.caloriesKilocalories} cal` : null],
     ["Location", results.location ? `${results.location[0].toUpperCase()}${results.location.slice(1)}` : null],
+    ["Heart rate", heartRateSummary],
   ].filter(([, value]) => value);
   const completedAt = new Date(workout.completedAt || workout.completed_at);
 
@@ -1648,6 +1690,15 @@ export function CompletedCardioWorkoutSheet({ onClose, workout, zIndex = 2200 })
           )}
         </div>
 
+        {Array.isArray(heartRate?.samples) && heartRate.samples.length > 0 && (
+          <WorkoutHeartRateTimeline
+            endAt={workout.completedAt || workout.completed_at}
+            phases={getCardioWorkoutPhases(workout.prescription)}
+            samples={heartRate.samples}
+            startedAt={workout.startedAt || workout.started_at}
+          />
+        )}
+
         {workout.notes && (
           <div>
             <strong>Notes</strong>
@@ -1720,6 +1771,7 @@ export function CardioWorkoutHistory({
               ? `${metersPerSecondToMph(log.results.averageSpeedMetersPerSecond)} mph avg`
               : null,
             log.results?.powerWatts ? `${log.results.powerWatts} W` : null,
+            formatHeartRateSummary(log.results?.heartRate),
           ].filter(Boolean);
 
           return (

@@ -9,6 +9,7 @@ import {
   getCardioWorkoutPhases,
   normalizeCardioPrescription,
   normalizeCardioResults,
+  summarizeCardioHeartRateSamples,
 } from "../src/utils/cardioWorkouts.js";
 
 test("only offers active cardio exercises", () => {
@@ -211,6 +212,41 @@ test("uses the recorded timer duration over a manual duration override", () => {
   );
 
   assert.equal(log.results.durationSeconds, 1687);
+});
+
+test("stores normalized heart-rate samples and a summary with a cardio log", () => {
+  const samples = [
+    { beatsPerMinute: 142.24, sampledAt: "2026-11-25T10:01:00.000Z" },
+    { beatsPerMinute: 121, sampledAt: "2026-11-25T10:00:00.000Z" },
+    { beatsPerMinute: 130, sampledAt: "not-a-date" },
+    { beatsPerMinute: 141.7, sampledAt: "2026-11-25T10:01:00.000Z" },
+  ];
+  const summary = summarizeCardioHeartRateSamples(samples, {
+    endAt: "2026-11-25T10:02:00.000Z",
+    startedAt: "2026-11-25T10:00:00.000Z",
+  });
+
+  assert.deepEqual(summary, {
+    averageBeatsPerMinute: 131.4,
+    maximumBeatsPerMinute: 141.7,
+    minimumBeatsPerMinute: 121,
+    samples: [
+      { beatsPerMinute: 121, sampledAt: "2026-11-25T10:00:00.000Z" },
+      { beatsPerMinute: 141.7, sampledAt: "2026-11-25T10:01:00.000Z" },
+    ],
+  });
+
+  const log = createCardioWorkoutLog(
+    { exercise: { name: "Bike" }, format: "steady", id: "bike", name: "Bike" },
+    {},
+    "",
+    "2026-11-25T10:00:00.000Z",
+    null,
+    samples
+  );
+
+  assert.deepEqual(log.results.heartRate.samples, summary.samples);
+  assert.equal(log.results.heartRate.averageBeatsPerMinute, 131.4);
 });
 
 test("omits empty optional completion values", () => {

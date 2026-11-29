@@ -298,9 +298,8 @@ telemetry when a permitted device or platform makes it available. Heart rate
 is the first priority: store timestamped samples relative to the workout start
 with the completed cardio log, never on the exercise or reusable template.
 The same sample stream may later carry compatible metrics such as speed, power,
-cadence, distance, or elevation. Retain the source/provenance and sampling
-interval where known. Collection must be entirely optional and must not block
-timer use or workout completion when no device data is available.
+cadence, distance, or elevation. Collection must be entirely optional and must
+not block timer use or workout completion when no device data is available.
 
 The first use of the stream is post-workout review: plot heart rate and other
 available metrics against elapsed time and the prescribed work/recovery phases.
@@ -326,25 +325,25 @@ The current controlled experiment uses the Watch's built-in Workout app
 alongside the app's iPhone cardio timer. While the timer is running (and again
 after it stops), the iPhone queries HealthKit for heart-rate samples whose
 **original measurement timestamps** fall within the timer window. The
-experimental UI shows the sample count, latest BPM, source, sample timestamp,
-and query time; it writes nothing to a cardio log, local storage, Supabase, or
-Apple Health.
+UI shows the sample count, latest BPM, source, sample timestamp, and query
+time. On completion, it performs one final query and saves normalized BPM and
+measurement-timestamp pairs, plus minimum, maximum, and average BPM, inside
+the completed cardio log's `results` JSON. The existing local and Supabase
+cardio-log persistence therefore carries the same review data without changing
+strength-workout storage or writing to Apple Health.
 
 After the timer is stopped and samples arrive, the same experimental screen
-also renders a temporary heart-rate line against colored prescribed-phase
-bands. The chart uses the phone timer's start/stop window and the Watch sample
-timestamps; it is intentionally lost when the active workout screen is left.
-This makes it possible to validate timing and delivery before any telemetry is
-persisted with a completed workout.
+renders a heart-rate line against colored prescribed-phase bands. Saved cardio
+workout details render the same line and summary for later review. The chart
+uses the phone timer's start/stop window and the Watch sample timestamps.
 
 This separates timing accuracy from delivery latency: interval comparisons must
 use the Watch-measured timestamp, never the time the iPhone received the
 sample. Sync can still be delayed or incomplete, and Apple does not promise a
 fixed sample cadence. For HIIT, later analysis must also account for normal
-physiological heart-rate lag after changes in effort. Only after several real
-workouts establish the observed timing and completeness should a later phase
-persist timestamped samples and reconcile late arrivals with completed cardio
-logs.
+physiological heart-rate lag after changes in effort. The current save captures
+only readings delivered by completion time; a later phase can reconcile
+late-arriving readings with existing cardio logs.
 
 ## Planned enhancement: MapMyRun import
 

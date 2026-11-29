@@ -295,6 +295,52 @@ export function normalizeCardioResults(values = {}) {
   });
 }
 
+export function summarizeCardioHeartRateSamples(
+  samples = [],
+  { endAt = null, startedAt = null } = {}
+) {
+  const startMilliseconds = Date.parse(startedAt || "");
+  const endMilliseconds = Date.parse(endAt || "");
+  const hasStart = Number.isFinite(startMilliseconds);
+  const hasEnd = Number.isFinite(endMilliseconds);
+  const readingsByTimestamp = new Map();
+
+  for (const sample of Array.isArray(samples) ? samples : []) {
+    const beatsPerMinute = Number(sample?.beatsPerMinute);
+    const sampledAtMilliseconds = Date.parse(sample?.sampledAt || "");
+
+    if (
+      !Number.isFinite(beatsPerMinute) ||
+      beatsPerMinute <= 0 ||
+      !Number.isFinite(sampledAtMilliseconds) ||
+      (hasStart && sampledAtMilliseconds < startMilliseconds) ||
+      (hasEnd && sampledAtMilliseconds > endMilliseconds)
+    ) {
+      continue;
+    }
+
+    readingsByTimestamp.set(new Date(sampledAtMilliseconds).toISOString(), {
+      beatsPerMinute: Math.round(beatsPerMinute * 10) / 10,
+      sampledAt: new Date(sampledAtMilliseconds).toISOString(),
+    });
+  }
+
+  const normalizedSamples = [...readingsByTimestamp.values()].sort(
+    (left, right) => left.sampledAt.localeCompare(right.sampledAt)
+  );
+
+  if (normalizedSamples.length === 0) return null;
+
+  const values = normalizedSamples.map((sample) => sample.beatsPerMinute);
+  return {
+    averageBeatsPerMinute:
+      Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 10) / 10,
+    maximumBeatsPerMinute: Math.max(...values),
+    minimumBeatsPerMinute: Math.min(...values),
+    samples: normalizedSamples,
+  };
+}
+
 export function getDefaultCardioWorkoutName(exercise, format) {
   return `${exercise?.name || "Cardio"} ${getCardioWorkoutFormatLabel(format)}`;
 }
@@ -304,11 +350,16 @@ export function createCardioWorkoutLog(
   results,
   notes,
   startedAt,
-  timerDurationSeconds = null
+  timerDurationSeconds = null,
+  heartRateSamples = []
 ) {
   const completedAt = new Date().toISOString();
   const recordedTimerDuration = optionalPositiveNumber(timerDurationSeconds);
   const normalizedResults = normalizeCardioResults(results);
+  const heartRate = summarizeCardioHeartRateSamples(heartRateSamples, {
+    endAt: completedAt,
+    startedAt,
+  });
 
   return {
     completedAt,
@@ -322,6 +373,7 @@ export function createCardioWorkoutLog(
       ...(recordedTimerDuration != null
         ? { durationSeconds: recordedTimerDuration }
         : {}),
+      ...(heartRate ? { heartRate } : {}),
     },
     startedAt: startedAt || null,
     templateId: template.id,
