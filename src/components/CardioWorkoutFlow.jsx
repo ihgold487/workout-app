@@ -1138,7 +1138,6 @@ export function CardioWorkoutEditor({
 }
 
 export function CardioWorkoutDetail({
-  history = [],
   onComplete,
   onEdit,
   template,
@@ -1192,12 +1191,6 @@ export function CardioWorkoutDetail({
         : "No phase timings";
   const intervalTimerColor = intervalPhase?.color || "var(--text-muted)";
   const currentActivity = formatCurrentCardioActivity(intervalPhase, targetMode);
-  const templateHistory = history
-    .filter((log) => String(log.templateId) === String(template.id))
-    .sort((left, right) =>
-      String(right.completedAt || "").localeCompare(String(left.completedAt || ""))
-    );
-
   useEffect(() => {
     if (timerStatus !== "running") return undefined;
 
@@ -1342,42 +1335,6 @@ export function CardioWorkoutDetail({
       </div>
 
       {canUseNativeAppleHealth() && <AppleHealthHeartRateExperiment />}
-
-      {templateHistory.length > 0 && (
-        <div className="app-section-card" style={{ display: "grid", gap: "8px" }}>
-          <strong>Recent completions</strong>
-          {templateHistory.slice(0, 5).map((log) => {
-            const resultDetails = [
-              formatCardioDuration(log.results?.durationSeconds),
-              log.results?.distanceMeters
-                ? `${metersToMiles(log.results.distanceMeters)} mi`
-                : null,
-            log.results?.averageSpeedMetersPerSecond
-              ? `${metersPerSecondToMph(log.results.averageSpeedMetersPerSecond)} mph avg`
-              : null,
-            log.results?.powerWatts ? `${log.results.powerWatts} W` : null,
-          ].filter(Boolean);
-
-            return (
-              <div
-                key={log.id}
-                style={{
-                  borderTop: "1px solid var(--border)",
-                  color: "var(--text-muted)",
-                  fontSize: "13px",
-                  paddingTop: "8px",
-                }}
-              >
-                <strong style={{ color: "var(--text)" }}>
-                  {new Date(log.completedAt).toLocaleDateString()}
-                </strong>
-                {resultDetails.length > 0 ? ` · ${resultDetails.join(" · ")}` : " · Completed"}
-                {log.notes ? <div style={{ marginTop: "3px" }}>{log.notes}</div> : null}
-              </div>
-            );
-          })}
-        </div>
-      )}
 
       {!isStarted ? (
         <div className="template-view__start-bar">
