@@ -210,6 +210,7 @@ function getPreferenceExerciseKeys(preference) {
 
 export default function ExerciseView({
   bodyWeightEntries = [],
+  cardioHistory = [],
   exerciseLibrary,
   history = [],
   onUpdateHistoryWorkoutSet,
@@ -2240,6 +2241,7 @@ export default function ExerciseView({
       {detailExercise && (
         <ExerciseDetailDialog
           bodyWeightEntries={bodyWeightEntries}
+          cardioHistory={cardioHistory}
           exercise={detailExercise}
           exerciseLibrary={exerciseLibrary}
           history={history}

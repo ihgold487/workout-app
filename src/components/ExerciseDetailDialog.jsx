@@ -24,6 +24,19 @@ import {
   parsePrescribedRepRange,
   setMeetsBenchmarkZone,
 } from "../utils/benchmarkPlot";
+import {
+  filterCardioExerciseHistory,
+  getCardioExerciseHistory,
+  summarizeRecentCardioExerciseHistory,
+} from "../utils/cardioExerciseHistory";
+import {
+  formatCardioDuration,
+  getCardioWorkoutFormatLabel,
+  getCardioWorkoutSummary,
+  metersPerSecondToMph,
+  metersToMiles,
+} from "../utils/cardioWorkouts";
+import { hasExerciseModality } from "../utils/exerciseModalities";
 import { getExerciseWeightIncrement } from "../utils/weightIncrement";
 import { exercisesMatch } from "../utils/workoutHistoryLookup";
 import MuscleMap from "./MuscleMap";
@@ -171,6 +184,149 @@ function addDaysToDateKey(dateKey, dayCount) {
 
 function getOptionLabel(options, value) {
   return options.find((option) => option.value === value)?.label || "";
+}
+
+function formatCardioHeartRate(heartRate) {
+  const average = Number(heartRate?.averageBeatsPerMinute);
+  const minimum = Number(heartRate?.minimumBeatsPerMinute);
+  const maximum = Number(heartRate?.maximumBeatsPerMinute);
+
+  if (!Number.isFinite(average)) return null;
+
+  const range = Number.isFinite(minimum) && Number.isFinite(maximum)
+    ? ` (${Math.round(minimum)}–${Math.round(maximum)})`
+    : "";
+  return `${Math.round(average)} bpm avg${range}`;
+}
+
+function CardioHistorySummaryItem({ label, value }) {
+  return (
+    <div style={{ display: "grid", gap: "3px", minWidth: 0, textAlign: "center" }}>
+      <strong style={{ fontSize: "17px", overflow: "hidden", textOverflow: "ellipsis" }}>
+        {value}
+      </strong>
+      <span style={{ color: "var(--text-muted)", fontSize: "11px" }}>{label}</span>
+    </div>
+  );
+}
+
+function CardioExerciseHistory({ history, selectedFormat, setSelectedFormat }) {
+  const filteredHistory = filterCardioExerciseHistory(history, selectedFormat);
+  const lastThirtyDays = summarizeRecentCardioExerciseHistory(history);
+  const formats = [
+    ["all", "All"],
+    ["steady", "Steady"],
+    ["hiit", "HIIT"],
+  ];
+
+  return (
+    <div style={{ display: "grid", gap: "12px", marginTop: "12px" }}>
+      <section
+        aria-label="Last 30 days"
+        style={{
+          border: "1px solid var(--border)",
+          borderRadius: "8px",
+          display: "grid",
+          gap: "10px",
+          gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+          padding: "10px",
+        }}
+      >
+        <CardioHistorySummaryItem label="Sessions · 30d" value={lastThirtyDays.sessions} />
+        <CardioHistorySummaryItem
+          label="Time · 30d"
+          value={formatCardioDuration(lastThirtyDays.durationSeconds) || "—"}
+        />
+        <CardioHistorySummaryItem
+          label="Distance · 30d"
+          value={lastThirtyDays.distanceMeters ? `${metersToMiles(lastThirtyDays.distanceMeters)} mi` : "—"}
+        />
+      </section>
+
+      <div
+        aria-label="Cardio workout format"
+        role="group"
+        style={{ display: "grid", gap: "6px", gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}
+      >
+        {formats.map(([value, label]) => (
+          <button
+            aria-pressed={selectedFormat === value}
+            key={value}
+            onClick={() => setSelectedFormat(value)}
+            style={{
+              background: selectedFormat === value
+                ? "color-mix(in srgb, var(--accent) 14%, var(--surface))"
+                : "var(--button-bg)",
+              borderColor: selectedFormat === value ? "var(--accent)" : "var(--border)",
+              color: selectedFormat === value ? "var(--accent)" : "var(--button-text)",
+              minHeight: "36px",
+              padding: "6px",
+            }}
+            type="button"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ display: "grid", gap: "8px" }}>
+        <div>
+          <strong>Recent sessions</strong>
+          <div style={{ color: "var(--text-muted)", fontSize: "12px", marginTop: "2px" }}>
+            Compare pace, speed, and heart rate within similar formats and prescriptions.
+          </div>
+        </div>
+
+        {filteredHistory.length === 0 ? (
+          <div style={{ color: "var(--text-muted)", padding: "12px 0", textAlign: "center" }}>
+            No completed {selectedFormat === "all" ? "cardio workouts" : getCardioWorkoutFormatLabel(selectedFormat).toLowerCase()} yet.
+          </div>
+        ) : (
+          filteredHistory.map((log) => {
+            const results = log.results || {};
+            const metrics = [
+              formatCardioDuration(results.durationSeconds),
+              results.distanceMeters ? `${metersToMiles(results.distanceMeters)} mi` : null,
+              results.averageSpeedMetersPerSecond
+                ? `${metersPerSecondToMph(results.averageSpeedMetersPerSecond)} mph avg`
+                : null,
+              results.powerWatts ? `${results.powerWatts} W` : null,
+              results.cadenceRpm ? `${results.cadenceRpm} RPM` : null,
+              formatCardioHeartRate(results.heartRate),
+            ].filter(Boolean);
+
+            return (
+              <article
+                key={log.id}
+                style={{ border: "1px solid var(--border)", borderRadius: "8px", display: "grid", gap: "7px", padding: "10px" }}
+              >
+                <div style={{ alignItems: "center", display: "flex", gap: "8px", justifyContent: "space-between" }}>
+                  <strong>{new Date(log.completedAt || log.completed_at).toLocaleDateString()}</strong>
+                  <span
+                    style={{
+                      background: "var(--surface-muted)",
+                      borderRadius: "999px",
+                      color: "var(--text-muted)",
+                      fontSize: "11px",
+                      padding: "3px 7px",
+                    }}
+                  >
+                    {getCardioWorkoutFormatLabel(log.format)}
+                  </span>
+                </div>
+                <div style={{ color: "var(--text-muted)", fontSize: "13px" }}>
+                  {getCardioWorkoutSummary(log)}
+                </div>
+                <div style={{ color: "var(--text-muted)", fontSize: "13px" }}>
+                  {metrics.length > 0 ? metrics.join(" · ") : "Completed"}
+                </div>
+              </article>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
 }
 
 function isValidOptionValue(options, value) {
@@ -2384,6 +2540,7 @@ function BenchmarkZoneExperiment({
 
 export default function ExerciseDetailDialog({
   bodyWeightEntries = [],
+  cardioHistory = [],
   exercise,
   exerciseLibrary = [],
   history = [],
@@ -2394,6 +2551,7 @@ export default function ExerciseDetailDialog({
   zIndex = 1400,
 }) {
   const [activeTab, setActiveTab] = useState("info");
+  const [cardioHistoryFormat, setCardioHistoryFormat] = useState("all");
   const [chartSettings, setChartSettings] = useState(getStoredChartSettings);
   const [editingHistoryKey, setEditingHistoryKey] = useState(null);
   const [editingHistoryDraft, setEditingHistoryDraft] = useState(null);
@@ -2409,6 +2567,11 @@ export default function ExerciseDetailDialog({
   const exerciseHistory = useMemo(
     () => buildExerciseHistory(exercise, history, bodyWeightEntries),
     [bodyWeightEntries, exercise, history]
+  );
+  const isCardioExercise = hasExerciseModality(exercise, "cardio");
+  const cardioExerciseHistory = useMemo(
+    () => getCardioExerciseHistory(exercise, cardioHistory),
+    [cardioHistory, exercise]
   );
   const historySummary = useMemo(
     () => buildHistorySummary(exerciseHistory),
@@ -2434,7 +2597,7 @@ export default function ExerciseDetailDialog({
   const trendLabel = getOptionLabel(TREND_OPTIONS, trendDays);
   const e1RMTrendColoringActive = chartMetric === "e1rm" && colorTrend;
   const showBenchPressExperiment = isBarbellBenchPress(exercise);
-  const showBenchmarkTab = benchmark;
+  const showBenchmarkTab = benchmark && !isCardioExercise;
   const activeDetailTab =
     activeTab === "benchmark" && !showBenchmarkTab ? "history" : activeTab;
   const detailTabs = [
@@ -2787,7 +2950,7 @@ export default function ExerciseDetailDialog({
           </div>
           </div>
 
-          {activeDetailTab === "history" && (
+          {activeDetailTab === "history" && !isCardioExercise && (
             <div
               aria-label="Exercise history summary"
               style={{
@@ -2941,19 +3104,31 @@ export default function ExerciseDetailDialog({
                   {exercise.description || exercise.note}
                 </div>
               ) : null}
-              <div
-                style={{
-                  alignItems: "center",
-                  borderTop: "1px solid var(--border)",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  paddingTop: "8px",
-                }}
-              >
-                <strong>Benchmark:</strong>
-                <span>{benchmark ? "Yes" : "No"}</span>
-              </div>
-              {benchmark && (
+              {!isCardioExercise && <>
+                <div
+                  style={{
+                    alignItems: "center",
+                    borderTop: "1px solid var(--border)",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    paddingTop: "8px",
+                  }}
+                >
+                  <strong>Benchmark:</strong>
+                  <span>{benchmark ? "Yes" : "No"}</span>
+                </div>
+                {benchmark && (
+                  <div
+                    style={{
+                      alignItems: "center",
+                      display: "flex",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <strong>Benchmark family:</strong>
+                    <span>{benchmarkFamily || "Not categorized"}</span>
+                  </div>
+                )}
                 <div
                   style={{
                     alignItems: "center",
@@ -2961,20 +3136,10 @@ export default function ExerciseDetailDialog({
                     justifyContent: "space-between",
                   }}
                 >
-                  <strong>Benchmark family:</strong>
-                  <span>{benchmarkFamily || "Not categorized"}</span>
+                  <strong>Bodyweight e1RM %:</strong>
+                  <span>{getBodyweightLoadPercent(exercise)}%</span>
                 </div>
-              )}
-              <div
-                style={{
-                  alignItems: "center",
-                  display: "flex",
-                  justifyContent: "space-between",
-                }}
-              >
-                <strong>Bodyweight e1RM %:</strong>
-                <span>{getBodyweightLoadPercent(exercise)}%</span>
-              </div>
+              </>}
             </div>
 
             {instructionSteps.length > 0 && (
@@ -3049,6 +3214,12 @@ export default function ExerciseDetailDialog({
               />
             )}
           </div>
+        ) : isCardioExercise ? (
+          <CardioExerciseHistory
+            history={cardioExerciseHistory}
+            selectedFormat={cardioHistoryFormat}
+            setSelectedFormat={setCardioHistoryFormat}
+          />
         ) : (
           <div
             style={{

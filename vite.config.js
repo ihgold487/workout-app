@@ -106,6 +106,11 @@ export default defineConfig(({ mode }) => {
         workbox: {
           globPatterns: ["**/*.{js,css,html,ico,png,svg,json}"],
 
+          // The application shell is intentionally precached for reliable
+          // offline workout logging. Keep a modest buffer over its current
+          // size so a small UI change does not silently exclude it.
+          maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+
           cleanupOutdatedCaches: true,
 
           runtimeCaching: [

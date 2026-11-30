@@ -14034,6 +14034,7 @@ export default function App() {
     return renderAppShell(
       <ExerciseView
         bodyWeightEntries={localBodyWeightEntries}
+        cardioHistory={cardioWorkoutHistory}
         exerciseLibrary={exerciseLibrary}
         history={history}
         onUpdateHistoryWorkoutSet={updateHistoryWorkoutSet}
