@@ -12,6 +12,7 @@ import {
   CARDIO_PHASE_DEFAULT_COLORS,
   CARDIO_WORKOUT_FORMATS,
   calculateCardioWorkoutDuration,
+  createCardioCompletionDefaults,
   createCardioExerciseSnapshot,
   createCardioWorkoutLog,
   getCardioExercises,
@@ -1151,23 +1152,12 @@ export function CardioWorkoutDetail({
   const [isSaving, setIsSaving] = useState(false);
   const intervalTimerPhaseRef = useRef(null);
   const [notes, setNotes] = useState("");
-  const [results, setResults] = useState({
-    averageSpeedMph: "",
-    caloriesKilocalories: "",
-    cadenceRpm: "",
-    distanceMiles: "",
-    durationMinutes: "",
-    elevationGainFeet: "",
-    elevationLossFeet: "",
-    gradePercent: "",
-    location: "",
-    maxSpeedMph: "",
-    minimumMovingSpeedMph: "",
-    movingDurationMinutes: "",
-    powerWatts: "",
-    resistance: "",
-  });
+  const [results, setResults] = useState(() =>
+    createCardioCompletionDefaults(template.prescription)
+  );
+  const [hasManualDurationOverride, setHasManualDurationOverride] = useState(false);
   const updateResult = (key, value) => {
+    if (key === "durationMinutes") setHasManualDurationOverride(value !== "");
     setResults((current) => ({ ...current, [key]: value }));
   };
   const getElapsedTimerSeconds = (now = Date.now()) => {
@@ -1310,7 +1300,7 @@ export function CardioWorkoutDetail({
       results,
       notes,
       startedAt,
-      getElapsedTimerSeconds(),
+      hasManualDurationOverride ? null : getElapsedTimerSeconds(),
       heartRateSamples
     ));
   };
@@ -1470,7 +1460,7 @@ export function CardioWorkoutDetail({
             <div>
               <h2 style={{ fontSize: "17px", margin: 0 }}>Completion details</h2>
               <p style={{ color: "var(--text-muted)", fontSize: "13px", margin: "4px 0 0" }}>
-                These fields are optional reference data for this completed session.
+                Planned values are prefilled from this workout&apos;s prescription. Edit them to reflect what you actually did.
               </p>
             </div>
             <div className="cardio-field-grid">

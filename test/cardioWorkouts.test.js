@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   CARDIO_WORKOUT_FORMATS,
   calculateCardioWorkoutDuration,
+  createCardioCompletionDefaults,
   createCardioWorkoutLog,
   createCardioWorkoutSegments,
   getCardioExercises,
@@ -170,6 +171,64 @@ test("continues to read the original flat HIIT prescription shape", () => {
     getCardioWorkoutPhases(legacyPrescription).map((phase) => phase.kind),
     ["work", "recovery", "work", "recovery", "work", "recovery"]
   );
+});
+
+test("prefills completion details from a fully targeted prescription", () => {
+  const prescription = normalizeCardioPrescription({
+    format: CARDIO_WORKOUT_FORMATS.hiit,
+    values: {
+      plannedDistanceMiles: "3.1",
+      rounds: "2",
+      warmupCadenceRpm: "90",
+      warmupDurationSeconds: "60",
+      warmupGradePercent: "2",
+      warmupPowerWatts: "175",
+      warmupResistance: "8",
+      warmupSpeedMph: "5",
+      workCadenceRpm: "90",
+      workDurationSeconds: "120",
+      workGradePercent: "2",
+      workPowerWatts: "175",
+      workResistance: "8",
+      workSpeedMph: "7",
+    },
+  });
+
+  assert.deepEqual(createCardioCompletionDefaults(prescription), {
+    averageSpeedMph: "6.6",
+    caloriesKilocalories: "",
+    cadenceRpm: "90",
+    distanceMiles: "3.1",
+    durationMinutes: "5",
+    elevationGainFeet: "",
+    elevationLossFeet: "",
+    gradePercent: "2",
+    location: "",
+    maxSpeedMph: "7",
+    minimumMovingSpeedMph: "5",
+    movingDurationMinutes: "5",
+    powerWatts: "175",
+    resistance: "8",
+  });
+});
+
+test("leaves nonuniform or incomplete phase targets out of completion defaults", () => {
+  const prescription = normalizeCardioPrescription({
+    format: CARDIO_WORKOUT_FORMATS.hiit,
+    values: {
+      recoveryDurationSeconds: "30",
+      recoverySpeedMph: "3",
+      rounds: "2",
+      workDurationSeconds: "60",
+      workGradePercent: "4",
+      workSpeedMph: "8",
+    },
+  });
+
+  const defaults = createCardioCompletionDefaults(prescription);
+  assert.equal(defaults.averageSpeedMph, "6.33");
+  assert.equal(defaults.gradePercent, "");
+  assert.equal(defaults.distanceMiles, "0.32");
 });
 
 test("snapshots a template when recording a completed cardio workout", () => {

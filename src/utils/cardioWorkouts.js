@@ -260,6 +260,67 @@ export function getCardioWorkoutPhases(prescription = {}) {
   return phases;
 }
 
+function completionValue(value) {
+  if (value == null || value === "") return "";
+
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "";
+
+  return String(Math.round(number * 100) / 100);
+}
+
+function getUniformPhaseTarget(phases, key) {
+  if (phases.length === 0) return null;
+
+  const values = phases.map((phase) => Number(phase.target?.[key]));
+  if (!values.every(Number.isFinite)) return null;
+
+  return values.every((value) => value === values[0]) ? values[0] : null;
+}
+
+// These are planned values, not sensor measurements. They make logging a
+// completed workout faster while keeping every field editable before saving.
+export function createCardioCompletionDefaults(prescription = {}) {
+  const phases = getCardioWorkoutPhases(prescription);
+  const durationSeconds = calculateCardioWorkoutDuration(prescription);
+  const defaultDuration = secondsToMinutes(durationSeconds);
+  const phaseSpeeds = phases.map((phase) => Number(phase.target?.speedMetersPerSecond));
+  const hasSpeedForEveryPhase =
+    phases.length > 0 && phaseSpeeds.every((speed) => Number.isFinite(speed) && speed > 0);
+  const projectedDistanceMeters = hasSpeedForEveryPhase
+    ? phases.reduce(
+      (total, phase, index) => total + phase.durationSeconds * phaseSpeeds[index],
+      0
+    )
+    : null;
+  const prescribedDistanceMeters = optionalPositiveNumber(prescription.plannedDistanceMeters);
+  const averageSpeedMetersPerSecond =
+    hasSpeedForEveryPhase && durationSeconds
+      ? projectedDistanceMeters / durationSeconds
+      : null;
+
+  return {
+    averageSpeedMph: metersPerSecondToMph(averageSpeedMetersPerSecond),
+    caloriesKilocalories: "",
+    cadenceRpm: completionValue(getUniformPhaseTarget(phases, "cadenceRpm")),
+    distanceMiles: metersToMiles(prescribedDistanceMeters ?? projectedDistanceMeters),
+    durationMinutes: defaultDuration,
+    elevationGainFeet: "",
+    elevationLossFeet: "",
+    gradePercent: completionValue(getUniformPhaseTarget(phases, "gradePercent")),
+    location: "",
+    maxSpeedMph: hasSpeedForEveryPhase
+      ? metersPerSecondToMph(Math.max(...phaseSpeeds))
+      : "",
+    minimumMovingSpeedMph: hasSpeedForEveryPhase
+      ? metersPerSecondToMph(Math.min(...phaseSpeeds))
+      : "",
+    movingDurationMinutes: defaultDuration,
+    powerWatts: completionValue(getUniformPhaseTarget(phases, "powerWatts")),
+    resistance: completionValue(getUniformPhaseTarget(phases, "resistance")),
+  };
+}
+
 export function getCardioIntervalTimerState(
   prescription = {},
   elapsedSeconds = 0
