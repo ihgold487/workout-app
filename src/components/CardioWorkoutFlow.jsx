@@ -284,7 +284,7 @@ function AppleHealthHeartRateExperiment() {
               {latestHeartRate.error}
             </p>
           )}
-        </>
+      </>
       )}
     </AppSectionCard>
   );
@@ -1203,23 +1203,94 @@ export function CardioWorkoutEditor({
   );
 }
 
-export function CardioWorkoutDetail({
+export function CardioWorkoutDetail(props) {
+  const [sessionStarted, setSessionStarted] = useState(false);
+
+  if (sessionStarted) {
+    return <CardioWorkoutSession {...props} />;
+  }
+
+  return (
+    <CardioWorkoutTemplateView
+      onEdit={props.onEdit}
+      onStart={() => setSessionStarted(true)}
+      template={props.template}
+    />
+  );
+}
+
+function CardioWorkoutTemplateView({ onEdit, onStart, template }) {
+  const targetMode = getExerciseTargetMode(template.exercise);
+
+  return (
+    <section className="cardio-workout-detail">
+      <AppPageHeader
+        action={
+          <button
+            className="app-secondary-action cardio-workout-detail__edit-action"
+            onClick={onEdit}
+            type="button"
+          >
+            <Pencil size={16} /> Edit Workout
+          </button>
+        }
+        subtitle={`${template.exercise.name}${template.exercise.equipment ? ` · ${template.exercise.equipment}` : ""} · ${getCardioWorkoutFormatLabel(template.format)}`}
+        title={template.name}
+      />
+
+      <AppSectionCard className="cardio-workout-detail__summary" tone="accent">
+        <AppSectionHeading
+          eyebrow="Workout prescription"
+          subtitle={getCardioWorkoutSummary(template)}
+          title="Ready when you are"
+        />
+      </AppSectionCard>
+
+      <div className="app-section-card cardio-preview" style={{ display: "grid", gap: "10px" }}>
+        <div>
+          <h2 style={{ fontSize: "17px", margin: 0 }}>Workout preview</h2>
+          <p style={{ color: "var(--text-muted)", fontSize: "13px", margin: "4px 0 0" }}>
+            {targetMode === "instruction"
+              ? "Reference timeline for this workout."
+              : "Reference timeline and machine settings for this workout."}
+          </p>
+        </div>
+        <CardioWorkoutPreview mode={targetMode} prescription={template.prescription} />
+      </div>
+
+      {canUseNativeAppleHealth() && <AppleHealthHeartRateExperiment />}
+
+      <div className="template-view__start-bar">
+        <button
+          className="app-primary-action template-view__start-button"
+          onClick={onStart}
+          type="button"
+        >
+          <Play size={18} /> Start Workout
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function CardioWorkoutSession({
   onActiveChange,
   onComplete,
   onEnd,
-  onEdit,
   template,
 }) {
-  const [startedAt, setStartedAt] = useState(null);
-  const [timerStatus, setTimerStatus] = useState("idle");
-  const [timerStartedAt, setTimerStartedAt] = useState(null);
+  const initialStartedAtRef = useRef(new Date().toISOString());
+  const [startedAt, setStartedAt] = useState(initialStartedAtRef.current);
+  const [timerStatus, setTimerStatus] = useState("running");
+  const [timerStartedAt, setTimerStartedAt] = useState(initialStartedAtRef.current);
   const [timerStoppedAt, setTimerStoppedAt] = useState(null);
   const [elapsedBeforeRunSeconds, setElapsedBeforeRunSeconds] = useState(0);
-  const [timerNow, setTimerNow] = useState(() => Date.now());
+  const [timerNow, setTimerNow] = useState(() => new Date(initialStartedAtRef.current).getTime());
   const [isSaving, setIsSaving] = useState(false);
   const [coolDown, setCoolDown] = useState(null);
   const [keepScreenAwake, setKeepScreenAwake] = useState(true);
   const [workoutControlsOpen, setWorkoutControlsOpen] = useState(false);
+  const [completionDetailsOpen, setCompletionDetailsOpen] = useState(false);
   const [confirmExitWorkout, setConfirmExitWorkout] = useState(false);
   const [confirmComplete, setConfirmComplete] = useState(false);
   const wakeLockRef = useRef(null);
@@ -1281,6 +1352,14 @@ export function CardioWorkoutDetail({
     const intervalId = window.setInterval(() => setTimerNow(Date.now()), 1000);
     return () => window.clearInterval(intervalId);
   }, [timerStatus]);
+
+  useEffect(() => {
+    if (!canUseNativeAppleHealth()) return;
+
+    void startWatchWorkout({ activity: getWatchWorkoutActivity(template.exercise) }).catch(() => {
+      // The phone timer remains usable when the paired Watch is unavailable.
+    });
+  }, [template.exercise]);
 
   useEffect(() => {
     onActiveChange?.(isStarted);
@@ -1372,23 +1451,6 @@ export function CardioWorkoutDetail({
     timerStatus,
   ]);
 
-  const startTimer = () => {
-    const now = new Date();
-    setStartedAt(now.toISOString());
-    setElapsedBeforeRunSeconds(0);
-    setTimerNow(now.getTime());
-    setTimerStartedAt(now.toISOString());
-    setTimerStoppedAt(null);
-    setCoolDown(null);
-    setTimerStatus("running");
-
-    if (canUseNativeAppleHealth()) {
-      void startWatchWorkout({ activity: getWatchWorkoutActivity(template.exercise) }).catch(() => {
-        // The phone timer remains usable when the paired Watch is unavailable.
-      });
-    }
-  };
-
   const pauseOrStopTimer = (nextStatus) => {
     const now = Date.now();
     setElapsedBeforeRunSeconds(getElapsedTimerSeconds(now));
@@ -1424,6 +1486,8 @@ export function CardioWorkoutDetail({
     setTimerStartedAt(now.toISOString());
     setTimerStoppedAt(null);
     setCoolDown(null);
+    setCompletionDetailsOpen(false);
+    setConfirmComplete(false);
     setTimerStatus("running");
   };
 
@@ -1495,63 +1559,20 @@ export function CardioWorkoutDetail({
     <section className="cardio-workout-detail">
       <AppPageHeader
         action={
-          isStarted ? (
-            <button
-              aria-label="Open workout controls"
-              className="app-secondary-action cardio-workout-detail__edit-action"
-              onClick={() => setWorkoutControlsOpen(true)}
-              type="button"
-            >
-              <SlidersHorizontal size={16} /> Workout controls
-            </button>
-          ) : (
-            <button
-              className="app-secondary-action cardio-workout-detail__edit-action"
-              onClick={onEdit}
-              type="button"
-            >
-              <Pencil size={16} /> Edit Workout
-            </button>
-          )
+          <button
+            aria-label="Open workout controls"
+            className="app-secondary-action cardio-workout-detail__edit-action"
+            onClick={() => setWorkoutControlsOpen(true)}
+            type="button"
+          >
+            <SlidersHorizontal size={16} /> Workout controls
+          </button>
         }
         subtitle={`${template.exercise.name}${template.exercise.equipment ? ` · ${template.exercise.equipment}` : ""} · ${getCardioWorkoutFormatLabel(template.format)}`}
         title={template.name}
       />
 
-      <AppSectionCard className="cardio-workout-detail__summary" tone="accent">
-        <AppSectionHeading
-          eyebrow="Workout prescription"
-          subtitle={getCardioWorkoutSummary(template)}
-          title="Ready when you are"
-        />
-      </AppSectionCard>
-
-      <div className="app-section-card cardio-preview" style={{ display: "grid", gap: "10px" }}>
-        <div>
-          <h2 style={{ fontSize: "17px", margin: 0 }}>Workout preview</h2>
-          <p style={{ color: "var(--text-muted)", fontSize: "13px", margin: "4px 0 0" }}>
-            {targetMode === "instruction"
-              ? "Reference timeline for this workout."
-              : "Reference timeline and machine settings for this workout."}
-          </p>
-        </div>
-        <CardioWorkoutPreview mode={targetMode} prescription={template.prescription} />
-      </div>
-
-      {canUseNativeAppleHealth() && <AppleHealthHeartRateExperiment />}
-
-      {!isStarted ? (
-        <div className="template-view__start-bar">
-          <button
-            className="app-primary-action template-view__start-button"
-            onClick={startTimer}
-            type="button"
-          >
-            <Play size={18} /> Start Workout
-          </button>
-        </div>
-      ) : (
-        <>
+      <>
           <div className="app-section-card cardio-workout-timer" aria-live="polite">
             <div className="cardio-workout-timer__displays">
               <div className="cardio-workout-timer__display">
@@ -1635,6 +1656,7 @@ export function CardioWorkoutDetail({
               timerStatus={timerStatus}
             />
           )}
+          {completionDetailsOpen && (
           <div className="app-section-card" style={{ display: "grid", gap: "14px" }}>
             <div>
               <h2 style={{ fontSize: "17px", margin: 0 }}>Completion details</h2>
@@ -1667,12 +1689,31 @@ export function CardioWorkoutDetail({
             <Field label="Session notes">
               <textarea onChange={(event) => setNotes(event.target.value)} rows="3" value={notes} />
             </Field>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", justifyContent: "flex-end" }}>
+              <button
+                className="app-secondary-action"
+                onClick={() => setCompletionDetailsOpen(false)}
+                type="button"
+              >
+                Back to workout
+              </button>
+              <button
+                className="app-primary-action"
+                disabled={isSaving}
+                onClick={() => setConfirmComplete(true)}
+                type="button"
+              >
+                <Save size={17} /> Complete and save workout
+              </button>
+            </div>
           </div>
-          <p style={{ color: "var(--text-muted)", fontSize: "13px", margin: 0 }}>
-            Use Workout controls to complete and save this workout.
-          </p>
-        </>
-      )}
+          )}
+          {!completionDetailsOpen && timerStatus === "stopped" && (
+            <p style={{ color: "var(--text-muted)", fontSize: "13px", margin: 0 }}>
+              Use Workout controls to review completion details and save this workout.
+            </p>
+          )}
+      </>
 
       {workoutControlsOpen && createPortal(
         <div
@@ -1777,7 +1818,7 @@ export function CardioWorkoutDetail({
               disabled={isSaving || timerStatus !== "stopped"}
               onClick={() => {
                 setWorkoutControlsOpen(false);
-                setConfirmComplete(true);
+                setCompletionDetailsOpen(true);
               }}
               type="button"
               style={{
