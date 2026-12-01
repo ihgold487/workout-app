@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ChevronLeft, Download, HeartPulse, Pause, Pencil, Play, RefreshCw, RotateCcw, Save, Square, Trash2, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { AlertTriangle, ArrowLeft, Check, ChevronLeft, Download, HeartPulse, Pause, Pencil, Play, RefreshCw, RotateCcw, Save, SlidersHorizontal, Square, Trash2, X } from "lucide-react";
 import { AppPageHeader, AppSectionCard, AppSectionHeading } from "./ui/AppSurface";
 import {
   canUseNativeAppleHealth,
@@ -33,7 +34,11 @@ import {
   secondsToMinutes,
 } from "../utils/cardioWorkouts";
 import { exportJsonFile } from "../native/jsonFileExport";
-import { triggerNativeIntervalBoundaryAlert } from "../native/pickerHaptics";
+import { triggerNativeIntervalBoundaryAlert, triggerNativeWarningHaptic } from "../native/pickerHaptics";
+import {
+  canUseNativeWorkoutIdleTimer,
+  setNativeWorkoutAutoLockEnabled,
+} from "../native/workoutIdleTimer";
 
 function Field({ children, label }) {
   return (
@@ -1199,7 +1204,9 @@ export function CardioWorkoutEditor({
 }
 
 export function CardioWorkoutDetail({
+  onActiveChange,
   onComplete,
+  onEnd,
   onEdit,
   template,
 }) {
@@ -1211,6 +1218,11 @@ export function CardioWorkoutDetail({
   const [timerNow, setTimerNow] = useState(() => Date.now());
   const [isSaving, setIsSaving] = useState(false);
   const [coolDown, setCoolDown] = useState(null);
+  const [keepScreenAwake, setKeepScreenAwake] = useState(true);
+  const [workoutControlsOpen, setWorkoutControlsOpen] = useState(false);
+  const [confirmExitWorkout, setConfirmExitWorkout] = useState(false);
+  const [confirmComplete, setConfirmComplete] = useState(false);
+  const wakeLockRef = useRef(null);
   const intervalTimerPhaseRef = useRef(null);
   const [notes, setNotes] = useState("");
   const [results, setResults] = useState(() =>
@@ -1269,6 +1281,64 @@ export function CardioWorkoutDetail({
     const intervalId = window.setInterval(() => setTimerNow(Date.now()), 1000);
     return () => window.clearInterval(intervalId);
   }, [timerStatus]);
+
+  useEffect(() => {
+    onActiveChange?.(isStarted);
+
+    return () => onActiveChange?.(false);
+  }, [isStarted, onActiveChange]);
+
+  useEffect(() => {
+    if (!isStarted) return undefined;
+
+    if (canUseNativeWorkoutIdleTimer()) {
+      void setNativeWorkoutAutoLockEnabled(!keepScreenAwake);
+
+      return () => {
+        void setNativeWorkoutAutoLockEnabled(true);
+      };
+    }
+
+    if (!keepScreenAwake) {
+      wakeLockRef.current?.release();
+      wakeLockRef.current = null;
+      return undefined;
+    }
+
+    async function requestWakeLock() {
+      try {
+        if ("wakeLock" in navigator && !wakeLockRef.current) {
+          wakeLockRef.current = await navigator.wakeLock.request("screen");
+        }
+      } catch (error) {
+        console.error("Wake lock failed:", error);
+      }
+    }
+
+    void requestWakeLock();
+
+    const handleVisibilityChange = async () => {
+      if (
+        keepScreenAwake &&
+        document.visibilityState === "visible" &&
+        "wakeLock" in navigator
+      ) {
+        try {
+          wakeLockRef.current = await navigator.wakeLock.request("screen");
+        } catch (error) {
+          console.error("Wake lock re-request failed:", error);
+        }
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      wakeLockRef.current?.release();
+      wakeLockRef.current = null;
+    };
+  }, [isStarted, keepScreenAwake]);
 
   useEffect(() => {
     if (!startedAt) {
@@ -1365,6 +1435,18 @@ export function CardioWorkoutDetail({
     });
   };
 
+  const endWorkoutWithoutSaving = () => {
+    setConfirmExitWorkout(false);
+
+    if (canUseNativeAppleHealth()) {
+      void stopWatchWorkout().catch(() => {
+        // Ending the phone workout must still work when the Watch is unavailable.
+      });
+    }
+
+    onEnd?.();
+  };
+
   const completeWorkout = async () => {
     if (isSaving) return;
 
@@ -1413,13 +1495,24 @@ export function CardioWorkoutDetail({
     <section className="cardio-workout-detail">
       <AppPageHeader
         action={
-          <button
-            className="app-secondary-action cardio-workout-detail__edit-action"
-            onClick={onEdit}
-            type="button"
-          >
-            <Pencil size={16} /> Edit Workout
-          </button>
+          isStarted ? (
+            <button
+              aria-label="Open workout controls"
+              className="app-secondary-action cardio-workout-detail__edit-action"
+              onClick={() => setWorkoutControlsOpen(true)}
+              type="button"
+            >
+              <SlidersHorizontal size={16} /> Workout controls
+            </button>
+          ) : (
+            <button
+              className="app-secondary-action cardio-workout-detail__edit-action"
+              onClick={onEdit}
+              type="button"
+            >
+              <Pencil size={16} /> Edit Workout
+            </button>
+          )
         }
         subtitle={`${template.exercise.name}${template.exercise.equipment ? ` · ${template.exercise.equipment}` : ""} · ${getCardioWorkoutFormatLabel(template.format)}`}
         title={template.name}
@@ -1575,15 +1668,205 @@ export function CardioWorkoutDetail({
               <textarea onChange={(event) => setNotes(event.target.value)} rows="3" value={notes} />
             </Field>
           </div>
-          <button
-            className="app-primary-action"
-            disabled={isSaving || timerStatus === "running"}
-            onClick={completeWorkout}
-            type="button"
-          >
-            <Save size={17} /> {isSaving ? "Saving workout…" : timerStatus === "running" ? "Stop workout to save" : "Complete and save workout"}
-          </button>
+          <p style={{ color: "var(--text-muted)", fontSize: "13px", margin: 0 }}>
+            Use Workout controls to complete and save this workout.
+          </p>
         </>
+      )}
+
+      {workoutControlsOpen && createPortal(
+        <div
+          aria-label="Workout controls"
+          aria-modal="true"
+          onClick={() => setWorkoutControlsOpen(false)}
+          role="dialog"
+          style={{
+            background: "rgba(0,0,0,.45)",
+            boxSizing: "border-box",
+            inset: 0,
+            position: "fixed",
+            zIndex: 2200,
+          }}
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            style={{
+              background: "var(--surface-raised)",
+              borderRadius: "18px 18px 0 0",
+              bottom: 0,
+              boxShadow: "0 -8px 28px rgba(0,0,0,.22)",
+              boxSizing: "border-box",
+              display: "grid",
+              gap: "12px",
+              left: "env(safe-area-inset-left)",
+              margin: "0 auto",
+              maxWidth: "520px",
+              maxHeight: "calc(100dvh - 12px)",
+              overflowY: "auto",
+              padding: "16px 16px calc(16px + env(safe-area-inset-bottom))",
+              position: "absolute",
+              right: "env(safe-area-inset-right)",
+            }}
+          >
+            <div style={{ alignItems: "center", display: "flex", gap: "12px", justifyContent: "space-between" }}>
+              <div>
+                <h2 style={{ fontSize: "18px", margin: 0 }}>{template.name}</h2>
+                <div style={{ color: "var(--text-muted)", fontSize: "12px", marginTop: "3px" }}>
+                  Workout controls
+                </div>
+              </div>
+              <button
+                aria-label="Close workout controls"
+                onClick={() => setWorkoutControlsOpen(false)}
+                style={{ minHeight: "36px", minWidth: "36px", padding: "6px" }}
+                type="button"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <button
+              onClick={() => setKeepScreenAwake((value) => !value)}
+              type="button"
+              style={{
+                alignItems: "center",
+                background: "var(--surface-muted)",
+                border: "1px solid var(--border)",
+                borderRadius: "8px",
+                color: "var(--text)",
+                display: "flex",
+                fontSize: "15px",
+                fontWeight: 700,
+                justifyContent: "space-between",
+                minHeight: "44px",
+                padding: "10px 12px",
+                textAlign: "left",
+              }}
+            >
+              <span>Auto-Lock</span>
+              <span>{keepScreenAwake ? "Off" : "On"}</span>
+            </button>
+
+            <button
+              onClick={() => {
+                setWorkoutControlsOpen(false);
+                void triggerNativeWarningHaptic();
+                setConfirmExitWorkout(true);
+              }}
+              type="button"
+              style={{
+                alignItems: "center",
+                background: "var(--danger-bg)",
+                border: "1px solid #c66",
+                borderRadius: "8px",
+                color: "var(--danger-text)",
+                display: "flex",
+                fontSize: "15px",
+                fontWeight: 700,
+                justifyContent: "space-between",
+                minHeight: "44px",
+                padding: "10px 12px",
+                textAlign: "left",
+              }}
+            >
+              <span>End Workout</span>
+              <AlertTriangle size={18} />
+            </button>
+
+            <button
+              disabled={isSaving || timerStatus !== "stopped"}
+              onClick={() => {
+                setWorkoutControlsOpen(false);
+                setConfirmComplete(true);
+              }}
+              type="button"
+              style={{
+                alignItems: "center",
+                background: "color-mix(in srgb, #4caf50 16%, var(--surface-muted))",
+                border: "3px solid #4caf50",
+                borderRadius: "8px",
+                color: "var(--text)",
+                cursor: isSaving || timerStatus !== "stopped" ? "not-allowed" : "pointer",
+                display: "flex",
+                fontSize: "15px",
+                fontWeight: 800,
+                justifyContent: "space-between",
+                minHeight: "44px",
+                opacity: isSaving || timerStatus !== "stopped" ? 0.5 : 1,
+                padding: "10px 12px",
+                textAlign: "left",
+              }}
+            >
+              <span>{isSaving ? "Saving workout…" : "Complete and save workout"}</span>
+              <Save size={18} />
+            </button>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {confirmExitWorkout && createPortal(
+        <div
+          aria-label="End workout confirmation"
+          aria-modal="true"
+          role="dialog"
+          style={{
+            alignItems: "center",
+            background: "rgba(0,0,0,.45)",
+            display: "flex",
+            inset: 0,
+            justifyContent: "center",
+            padding: "16px",
+            position: "fixed",
+            zIndex: 2300,
+          }}
+        >
+          <div style={{ background: "var(--danger-bg)", border: "2px solid #c66", borderRadius: "12px", boxShadow: "0 0 20px rgba(0,0,0,.35)", color: "var(--danger-text)", maxWidth: "320px", padding: "20px", width: "100%" }}>
+            <div style={{ alignItems: "center", display: "flex", fontWeight: 700, gap: "8px", marginBottom: "12px" }}>
+              <AlertTriangle size={22} />
+              <span>End Workout?</span>
+            </div>
+            <p style={{ margin: "0 0 16px" }}>Any entered info will be lost.</p>
+            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
+              <button onClick={() => setConfirmExitWorkout(false)} type="button">Cancel</button>
+              <button onClick={endWorkoutWithoutSaving} type="button">End workout</button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {confirmComplete && createPortal(
+        <div
+          aria-label="Complete workout confirmation"
+          aria-modal="true"
+          role="dialog"
+          style={{
+            alignItems: "center",
+            background: "rgba(0,0,0,.45)",
+            display: "flex",
+            inset: 0,
+            justifyContent: "center",
+            padding: "16px",
+            position: "fixed",
+            zIndex: 2300,
+          }}
+        >
+          <div style={{ background: "var(--success-bg)", border: "2px solid #5aa469", borderRadius: "12px", boxShadow: "0 0 20px rgba(0,0,0,.35)", color: "var(--success-text)", maxWidth: "320px", padding: "20px", width: "100%" }}>
+            <div style={{ alignItems: "center", display: "flex", fontWeight: 700, gap: "8px", marginBottom: "12px" }}>
+              <Check size={22} />
+              <span>Complete Workout?</span>
+            </div>
+            <p style={{ margin: "0 0 16px" }}>Save the workout and its completion details?</p>
+            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
+              <button disabled={isSaving} onClick={() => setConfirmComplete(false)} type="button">Cancel</button>
+              <button disabled={isSaving} onClick={completeWorkout} type="button">
+                {isSaving ? "Saving…" : "Complete workout"}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
     </section>
   );

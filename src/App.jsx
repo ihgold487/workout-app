@@ -5293,6 +5293,7 @@ export default function App() {
   const [selectedTemplateId, setSelectedTemplateId] = useState(null);
   const [selectedCardioWorkoutTemplateId, setSelectedCardioWorkoutTemplateId] =
     useState(null);
+  const [cardioWorkoutActive, setCardioWorkoutActive] = useState(false);
   const [selectedCardioWorkoutHistoryTemplateId, setSelectedCardioWorkoutHistoryTemplateId] =
     useState(null);
   const [selectedCardioWorkoutLog, setSelectedCardioWorkoutLog] = useState(null);
@@ -10903,12 +10904,14 @@ export default function App() {
     return createPortal(navigation, document.body);
   }
 
-  function renderAppShell(content, activeView) {
+  function renderAppShell(content, activeView, { showBottomNav = true } = {}) {
     return (
       <div
         style={{
           minHeight: "100vh",
-          paddingBottom: "calc(70px + env(safe-area-inset-bottom))",
+          paddingBottom: showBottomNav
+            ? "calc(70px + env(safe-area-inset-bottom))"
+            : 0,
         }}
       >
         {renderProvisioningExpiryNotice()}
@@ -10916,7 +10919,7 @@ export default function App() {
         {renderPlanCompletionPrompt()}
         {renderPlanComparisonDialog()}
         {renderAiPlanNotesDialog()}
-        {renderBottomNav(activeView)}
+        {showBottomNav && renderBottomNav(activeView)}
       </div>
     );
   }
@@ -14450,6 +14453,7 @@ export default function App() {
       <CardioWorkoutDetail
         history={cardioWorkoutHistory}
         onComplete={(log) => {
+          setCardioWorkoutActive(false);
           setCardioWorkoutHistory((currentHistory) => [log, ...currentHistory]);
           setCardioWorkoutTemplates((currentTemplates) =>
             currentTemplates.map((template) =>
@@ -14467,9 +14471,15 @@ export default function App() {
           setShowPlans(true);
           setCardioWorkoutEditorOpen(true);
         }}
+        onActiveChange={setCardioWorkoutActive}
+        onEnd={() => {
+          setCardioWorkoutActive(false);
+          setSelectedCardioWorkoutTemplateId(null);
+        }}
         template={selectedCardioWorkoutTemplate}
       />,
-      "home"
+      "home",
+      { showBottomNav: !cardioWorkoutActive }
     );
   }
 
