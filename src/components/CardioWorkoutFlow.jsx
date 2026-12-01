@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ChevronLeft, HeartPulse, Pause, Pencil, Play, RefreshCw, RotateCcw, Save, Square, Trash2, X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, Download, HeartPulse, Pause, Pencil, Play, RefreshCw, RotateCcw, Save, Square, Trash2, X } from "lucide-react";
 import { AppPageHeader, AppSectionCard, AppSectionHeading } from "./ui/AppSurface";
 import {
   canUseNativeAppleHealth,
@@ -7,15 +7,19 @@ import {
   getLatestHeartRate,
   getHeartRateSamples,
   requestHeartRateAuthorization,
+  startWatchWorkout,
+  stopWatchWorkout,
 } from "../native/appleHealth";
 import {
   CARDIO_PHASE_DEFAULT_COLORS,
   CARDIO_WORKOUT_FORMATS,
   calculateCardioWorkoutDuration,
   createCardioCompletionDefaults,
+  createCardioWorkoutExport,
   createCardioExerciseSnapshot,
   createCardioWorkoutLog,
   getCardioExercises,
+  getCardioWorkoutExportFilename,
   getCardioIntervalTimerState,
   getCardioWorkoutPhases,
   getCardioWorkoutFormatLabel,
@@ -28,6 +32,7 @@ import {
   normalizeCardioPrescription,
   secondsToMinutes,
 } from "../utils/cardioWorkouts";
+import { exportJsonFile } from "../native/jsonFileExport";
 import { triggerNativeIntervalBoundaryAlert } from "../native/pickerHaptics";
 
 function Field({ children, label }) {
@@ -122,6 +127,26 @@ function formatHeartRateSummary(heartRate) {
     ? ` · ${Math.round(minimum)}–${Math.round(maximum)} bpm`
     : "";
   return `${Math.round(average)} bpm avg${range}`;
+}
+
+function formatCoolDownHeartRateSummary(heartRate) {
+  const average = Number(heartRate?.averageBeatsPerMinute);
+  if (!Number.isFinite(average)) return null;
+
+  const first = Number(heartRate?.samples?.[0]?.beatsPerMinute);
+  const last = Number(heartRate?.samples?.at(-1)?.beatsPerMinute);
+  const change = Number(heartRate?.heartRateChangeBeatsPerMinute);
+  const duration = Number(heartRate?.durationSeconds);
+  const parts = [`${Math.round(average)} bpm avg`];
+
+  if (Number.isFinite(first) && Number.isFinite(last)) {
+    parts.push(`${Math.round(first)} → ${Math.round(last)} bpm`);
+  } else if (Number.isFinite(change)) {
+    parts.push(`${change > 0 ? "+" : ""}${Math.round(change)} bpm`);
+  }
+  if (Number.isFinite(duration)) parts.push(formatWorkoutTimer(duration));
+
+  return parts.join(" · ");
 }
 
 function AppleHealthHeartRateExperiment() {
@@ -260,7 +285,7 @@ function AppleHealthHeartRateExperiment() {
   );
 }
 
-function WorkoutHeartRateTimeline({ endAt, phases, samples, startedAt }) {
+function WorkoutHeartRateTimeline({ coolDown = null, endAt, phases, samples, startedAt }) {
   const startMilliseconds = Date.parse(startedAt);
   const endMilliseconds = Date.parse(endAt);
   if (!Number.isFinite(startMilliseconds) || !Number.isFinite(endMilliseconds)) return null;
@@ -303,6 +328,15 @@ function WorkoutHeartRateTimeline({ endAt, phases, samples, startedAt }) {
     phaseStartSeconds += phase.durationSeconds;
     return segment;
   }).filter((segment) => segment.startSeconds < durationSeconds);
+  const coolDownStartSeconds =
+    (Date.parse(coolDown?.startedAt || "") - startMilliseconds) / 1000;
+  const coolDownEndSeconds =
+    (Date.parse(coolDown?.endedAt || "") - startMilliseconds) / 1000;
+  const hasCoolDownBand =
+    Number.isFinite(coolDownStartSeconds) &&
+    Number.isFinite(coolDownEndSeconds) &&
+    coolDownEndSeconds > coolDownStartSeconds &&
+    coolDownStartSeconds < durationSeconds;
   const legendPhases = phases.filter((phase, index) => (
     phases.findIndex((candidate) => candidate.kind === phase.kind) === index
   ));
@@ -310,7 +344,7 @@ function WorkoutHeartRateTimeline({ endAt, phases, samples, startedAt }) {
   return (
     <div className="cardio-heart-rate-timeline">
       <div className="cardio-heart-rate-timeline__heading">
-        <strong>Heart rate and intervals</strong>
+        <strong>{hasCoolDownBand ? "Heart rate, intervals, and cool down" : "Heart rate and intervals"}</strong>
         <span>{readings.length} readings · {formatWorkoutTimer(durationSeconds)} window</span>
       </div>
       <svg aria-label="Heart rate aligned with cardio workout phases" role="img" viewBox={`0 0 ${width} ${height}`}>
@@ -325,6 +359,20 @@ function WorkoutHeartRateTimeline({ endAt, phases, samples, startedAt }) {
             y={chartTop}
           />
         ))}
+        {hasCoolDownBand && (
+          <rect
+            fill="#7b8794"
+            fillOpacity="0.22"
+            height={chartBottom - chartTop}
+            width={Math.max(
+              0,
+              xForElapsed(Math.min(durationSeconds, coolDownEndSeconds)) -
+                xForElapsed(Math.max(0, coolDownStartSeconds))
+            )}
+            x={xForElapsed(Math.max(0, coolDownStartSeconds))}
+            y={chartTop}
+          />
+        )}
         {[0, 0.5, 1].map((fraction) => {
           const y = chartBottom - fraction * (chartBottom - chartTop);
           return <line key={fraction} stroke="var(--border)" x1="0" x2={width} y1={y} y2={y} />;
@@ -350,6 +398,9 @@ function WorkoutHeartRateTimeline({ endAt, phases, samples, startedAt }) {
             {phase.label}
           </span>
         ))}
+        {hasCoolDownBand && (
+          <span style={{ "--cardio-phase-color": "#7b8794" }}>Cool down</span>
+        )}
       </div>
       <p>
         Color bands are the prescription, aligned from the phone&apos;s Start Workout tap. The line uses the Apple Watch measurement times, not when the readings reached this iPhone.
@@ -358,7 +409,7 @@ function WorkoutHeartRateTimeline({ endAt, phases, samples, startedAt }) {
   );
 }
 
-function WorkoutWindowHeartRateExperiment({ endAt, prescription, startedAt, timerStatus }) {
+function WorkoutWindowHeartRateExperiment({ coolDown, endAt, prescription, startedAt, timerStatus }) {
   const [refreshIndex, setRefreshIndex] = useState(0);
   const [heartRate, setHeartRate] = useState({ status: "idle", samples: [] });
 
@@ -412,8 +463,9 @@ function WorkoutWindowHeartRateExperiment({ endAt, prescription, startedAt, time
           <strong>Workout-window heart rate</strong>
         </div>
         <p>
-          Start Apple’s Workout app on your Watch too. Readings are matched by
-          their Watch measurement time; delivery to this iPhone can lag.
+          Keep Apple&apos;s Workout app running on your Watch until this timer and
+          any optional cool down are finished. Readings are matched by their
+          Watch measurement time; delivery to this iPhone can lag.
         </p>
       </div>
       <button
@@ -445,6 +497,7 @@ function WorkoutWindowHeartRateExperiment({ endAt, prescription, startedAt, time
       )}
       {timerStatus === "stopped" && samples.length > 0 && (
         <WorkoutHeartRateTimeline
+            coolDown={coolDown}
           endAt={endAt}
           phases={getCardioWorkoutPhases(prescription)}
           samples={samples}
@@ -616,6 +669,14 @@ function getExerciseTargetMode(exercise) {
   if (name.includes("treadmill")) return "treadmill";
   if (name.includes("bike") || name.includes("cycling")) return "bike";
   return "instruction";
+}
+
+function getWatchWorkoutActivity(exercise) {
+  const name = String(exercise?.name || "").toLowerCase();
+  if (name.includes("treadmill")) return "treadmill";
+  if (name.includes("bike") || name.includes("cycling")) return "cyclingIndoor";
+  if (name.includes("jog") || name.includes("run")) return "runningOutdoor";
+  return "other";
 }
 
 function getPhaseInstructionSuggestions(phase) {
@@ -1149,6 +1210,7 @@ export function CardioWorkoutDetail({
   const [elapsedBeforeRunSeconds, setElapsedBeforeRunSeconds] = useState(0);
   const [timerNow, setTimerNow] = useState(() => Date.now());
   const [isSaving, setIsSaving] = useState(false);
+  const [coolDown, setCoolDown] = useState(null);
   const intervalTimerPhaseRef = useRef(null);
   const [notes, setNotes] = useState("");
   const [results, setResults] = useState(() =>
@@ -1191,6 +1253,15 @@ export function CardioWorkoutDetail({
         : "No phase timings";
   const intervalTimerColor = intervalPhase?.color || "var(--text-muted)";
   const currentActivity = formatCurrentCardioActivity(intervalPhase, targetMode);
+  const coolDownElapsedSeconds = coolDown?.startedAt
+    ? Math.max(
+        0,
+        Math.floor(
+          ((coolDown.endedAt ? new Date(coolDown.endedAt).getTime() : timerNow) -
+            new Date(coolDown.startedAt).getTime()) / 1000
+        )
+      )
+    : 0;
   useEffect(() => {
     if (timerStatus !== "running") return undefined;
 
@@ -1238,7 +1309,14 @@ export function CardioWorkoutDetail({
     setTimerNow(now.getTime());
     setTimerStartedAt(now.toISOString());
     setTimerStoppedAt(null);
+    setCoolDown(null);
     setTimerStatus("running");
+
+    if (canUseNativeAppleHealth()) {
+      void startWatchWorkout({ activity: getWatchWorkoutActivity(template.exercise) }).catch(() => {
+        // The phone timer remains usable when the paired Watch is unavailable.
+      });
+    }
   };
 
   const pauseOrStopTimer = (nextStatus) => {
@@ -1247,7 +1325,16 @@ export function CardioWorkoutDetail({
     setTimerNow(now);
     setTimerStartedAt(null);
     if (nextStatus === "stopped") {
-      setTimerStoppedAt(new Date(now).toISOString());
+      const stoppedAt = new Date(now).toISOString();
+      setTimerStoppedAt(stoppedAt);
+      setCoolDown((current) => (
+        current && !current.endedAt ? { ...current, endedAt: stoppedAt } : current
+      ));
+      if (canUseNativeAppleHealth()) {
+        void stopWatchWorkout().catch(() => {
+          // The phone timer remains usable when the paired Watch is unavailable.
+        });
+      }
     }
     setTimerStatus(nextStatus);
   };
@@ -1266,7 +1353,16 @@ export function CardioWorkoutDetail({
     setTimerNow(now.getTime());
     setTimerStartedAt(now.toISOString());
     setTimerStoppedAt(null);
+    setCoolDown(null);
     setTimerStatus("running");
+  };
+
+  const startCoolDown = () => {
+    const now = new Date();
+    setCoolDown({
+      startedAt: now.toISOString(),
+      workoutTimerDurationSeconds: getElapsedTimerSeconds(now.getTime()),
+    });
   };
 
   const completeWorkout = async () => {
@@ -1275,10 +1371,19 @@ export function CardioWorkoutDetail({
     setIsSaving(true);
     let heartRateSamples = [];
 
+    if (canUseNativeAppleHealth()) {
+      try {
+        await stopWatchWorkout();
+      } catch {
+        // Continue saving the phone workout when the Watch cannot be reached.
+      }
+    }
+
     if (canUseNativeAppleHealth() && startedAt) {
       try {
+        const heartRateEndAt = coolDown?.endedAt || timerStoppedAt || new Date().toISOString();
         const result = await getHeartRateSamples({
-          endDate: new Date().toISOString(),
+          endDate: heartRateEndAt,
           startDate: startedAt,
         });
         heartRateSamples = Array.isArray(result.samples) ? result.samples : [];
@@ -1293,8 +1398,14 @@ export function CardioWorkoutDetail({
       results,
       notes,
       startedAt,
-      hasManualDurationOverride ? null : getElapsedTimerSeconds(),
-      heartRateSamples
+      hasManualDurationOverride
+        ? null
+        : coolDown?.workoutTimerDurationSeconds ?? getElapsedTimerSeconds(),
+      heartRateSamples,
+      {
+        coolDown,
+        heartRateEndAt: coolDown?.endedAt || timerStoppedAt || null,
+      }
     ));
   };
 
@@ -1377,15 +1488,32 @@ export function CardioWorkoutDetail({
               <span>Current activity</span>
               <strong>{currentActivity}</strong>
             </div>
+            {intervalTimerState.completed && timerStatus === "running" && (
+              <div className="cardio-workout-timer__activity" style={{ "--interval-phase-color": "#3f5f7d" }}>
+                <span>{coolDown ? "Cool down" : "Prescription complete"}</span>
+                <strong>
+                  {coolDown
+                    ? `${formatWorkoutTimer(coolDownElapsedSeconds)} · heart rate only`
+                    : "Optional heart-rate cool down"}
+                </strong>
+              </div>
+            )}
             <div className="cardio-workout-timer__controls">
               {timerStatus === "running" && (
                 <>
-                  <button className="app-secondary-action" onClick={() => pauseOrStopTimer("paused")} type="button">
-                    <Pause size={16} /> Pause
-                  </button>
+                  {!coolDown && (
+                    <button className="app-secondary-action" onClick={() => pauseOrStopTimer("paused")} type="button">
+                      <Pause size={16} /> Pause
+                    </button>
+                  )}
                   <button className="app-secondary-action" onClick={() => pauseOrStopTimer("stopped")} type="button">
-                    <Square size={15} /> Stop
+                    <Square size={15} /> {coolDown ? "End cool down" : "Stop"}
                   </button>
+                  {intervalTimerState.completed && !coolDown && (
+                    <button className="app-primary-action" onClick={startCoolDown} type="button">
+                      <Play size={16} /> Start cool down
+                    </button>
+                  )}
                 </>
               )}
               {timerStatus === "paused" && (
@@ -1407,7 +1535,8 @@ export function CardioWorkoutDetail({
           </div>
           {canUseNativeAppleHealth() && (
             <WorkoutWindowHeartRateExperiment
-              endAt={timerStoppedAt}
+              coolDown={coolDown}
+              endAt={coolDown?.endedAt || timerStoppedAt}
               prescription={template.prescription}
               startedAt={startedAt}
               timerStatus={timerStatus}
@@ -1448,11 +1577,11 @@ export function CardioWorkoutDetail({
           </div>
           <button
             className="app-primary-action"
-            disabled={isSaving}
+            disabled={isSaving || timerStatus === "running"}
             onClick={completeWorkout}
             type="button"
           >
-            <Save size={17} /> {isSaving ? "Saving workout…" : "Complete and save workout"}
+            <Save size={17} /> {isSaving ? "Saving workout…" : timerStatus === "running" ? "Stop workout to save" : "Complete and save workout"}
           </button>
         </>
       )}
@@ -1461,13 +1590,46 @@ export function CardioWorkoutDetail({
 }
 
 export function CompletedCardioWorkoutSheet({ onClose, workout, zIndex = 2200 }) {
+  const [exportStatus, setExportStatus] = useState("");
+  const [isExporting, setIsExporting] = useState(false);
+
   if (!workout) {
     return null;
   }
 
+  const exportWorkout = async () => {
+    if (isExporting) return;
+
+    setIsExporting(true);
+    setExportStatus("");
+    try {
+      const result = await exportJsonFile({
+        fileName: getCardioWorkoutExportFilename(workout),
+        payload: createCardioWorkoutExport(workout),
+        title: "Export cardio workout JSON",
+      });
+      setExportStatus(
+        result === "shared"
+          ? "JSON ready. Choose Save to Files or an app to share it."
+          : "JSON file downloaded."
+      );
+    } catch (error) {
+      console.error("Cardio workout JSON export failed:", error);
+      setExportStatus("JSON export did not complete. Please try again.");
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const results = workout.results || {};
   const heartRate = results.heartRate || null;
+  const coolDownHeartRate = results.coolDownHeartRate || null;
+  const heartRateTimelineSamples = [
+    ...(Array.isArray(heartRate?.samples) ? heartRate.samples : []),
+    ...(Array.isArray(coolDownHeartRate?.samples) ? coolDownHeartRate.samples : []),
+  ].sort((left, right) => String(left.sampledAt).localeCompare(String(right.sampledAt)));
   const heartRateSummary = formatHeartRateSummary(heartRate);
+  const coolDownHeartRateSummary = formatCoolDownHeartRateSummary(coolDownHeartRate);
   const resultDetails = [
     ["Duration", formatCardioDuration(results.durationSeconds)],
     ["Moving time", formatCardioDuration(results.movingDurationSeconds)],
@@ -1595,22 +1757,39 @@ export function CompletedCardioWorkoutSheet({ onClose, workout, zIndex = 2200 })
               {workout.format ? ` · ${getCardioWorkoutFormatLabel(workout.format)}` : ""}
             </div>
           </div>
-          <button
-            aria-label="Close completed cardio workout details"
-            onClick={onClose}
-            style={{
-              alignItems: "center",
-              display: "inline-flex",
-              justifyContent: "center",
-              minHeight: "36px",
-              minWidth: "36px",
-              padding: 0,
-            }}
-            type="button"
-          >
-            <X size={18} />
-          </button>
+          <div style={{ alignItems: "center", display: "flex", gap: "8px" }}>
+            <button
+              className="app-secondary-action"
+              disabled={isExporting}
+              onClick={exportWorkout}
+              style={{ minHeight: "36px", padding: "6px 10px" }}
+              type="button"
+            >
+              <Download size={15} /> {isExporting ? "Exporting…" : "Export JSON"}
+            </button>
+            <button
+              aria-label="Close completed cardio workout details"
+              onClick={onClose}
+              style={{
+                alignItems: "center",
+                display: "inline-flex",
+                justifyContent: "center",
+                minHeight: "36px",
+                minWidth: "36px",
+                padding: 0,
+              }}
+              type="button"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
+
+        {exportStatus && (
+          <div aria-live="polite" style={{ color: "var(--text-muted)", fontSize: "13px" }}>
+            {exportStatus}
+          </div>
+        )}
 
         <div
           style={{
@@ -1665,13 +1844,36 @@ export function CompletedCardioWorkoutSheet({ onClose, workout, zIndex = 2200 })
           )}
         </div>
 
-        {Array.isArray(heartRate?.samples) && heartRate.samples.length > 0 && (
+        {heartRateTimelineSamples.length > 0 && (
           <WorkoutHeartRateTimeline
-            endAt={workout.completedAt || workout.completed_at}
+            coolDown={coolDownHeartRate}
+            endAt={coolDownHeartRate?.endedAt || workout.completedAt || workout.completed_at}
             phases={getCardioWorkoutPhases(workout.prescription)}
-            samples={heartRate.samples}
+            samples={heartRateTimelineSamples}
             startedAt={workout.startedAt || workout.started_at}
           />
+        )}
+
+        {coolDownHeartRateSummary && (
+          <div>
+            <strong>Cool down heart rate</strong>
+            <div
+              style={{
+                background: "var(--surface-muted)",
+                border: "1px solid var(--border)",
+                borderRadius: "8px",
+                display: "grid",
+                gap: "3px",
+                marginTop: "8px",
+                padding: "10px",
+              }}
+            >
+              <strong>{coolDownHeartRateSummary}</strong>
+              <span style={{ color: "var(--text-muted)", fontSize: "12px" }}>
+                Recorded separately from workout heart-rate metrics.
+              </span>
+            </div>
+          </div>
         )}
 
         {workout.notes && (

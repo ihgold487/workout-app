@@ -49,6 +49,7 @@ import {
   isPlanCompleteFromCompletions,
   markPlanCompleted,
   removeWeekFromWeeklyPrescriptions,
+  reconcilePlanCompletionStatus,
 } from "./utils/planLifecycle";
 import { getPlanWorkingSetCount } from "./utils/planSetCount";
 import {
@@ -8921,7 +8922,7 @@ export default function App() {
         return item;
       }
 
-      return {
+      const nextPlan = {
         ...item,
         config: isDeloadWeek
           ? { ...item.config, deload: false }
@@ -8951,6 +8952,15 @@ export default function App() {
           ),
         })),
       };
+
+      // Deleting the final uncompleted week can make the preceding completed
+      // week the plan's terminal week. Reconcile that lifecycle transition
+      // before another plan is activated, so this plan is completed rather
+      // than being moved to Drafts & inactive.
+      return reconcilePlanCompletionStatus(
+        nextPlan,
+        getPlanCompletions(nextPlan, history)
+      );
     });
     const planTemplateIds = new Set(
       (plan.workouts || []).map((workout) => String(workout.templateId))

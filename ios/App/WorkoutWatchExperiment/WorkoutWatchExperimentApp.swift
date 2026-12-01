@@ -1,9 +1,11 @@
 import SwiftUI
 import HealthKit
+import WatchKit
 
 @main
 struct WorkoutWatchExperimentApp: App {
-    @StateObject private var workoutManager = WorkoutExperimentManager()
+    @WKExtensionDelegateAdaptor(WorkoutWatchAppDelegate.self) private var extensionDelegate
+    @StateObject private var workoutManager = WorkoutExperimentManager.shared
 
     var body: some Scene {
         WindowGroup {
@@ -12,13 +14,23 @@ struct WorkoutWatchExperimentApp: App {
     }
 }
 
+private final class WorkoutWatchAppDelegate: NSObject, WKExtensionDelegate {
+    func handle(_ workoutConfiguration: HKWorkoutConfiguration) {
+        WorkoutExperimentManager.shared.startFromCompanion(configuration: workoutConfiguration)
+    }
+}
+
 private struct WorkoutExperimentView: View {
     @ObservedObject var workoutManager: WorkoutExperimentManager
 
     var body: some View {
         VStack(spacing: 12) {
-            Text("Heart Rate")
+            Text("Workout HR Test")
                 .font(.headline)
+
+            Text("PHONE DEPLOYMENT CHECK")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(.green)
 
             Text(workoutManager.heartRateText)
                 .font(.system(size: 34, weight: .semibold, design: .rounded))
@@ -30,8 +42,8 @@ private struct WorkoutExperimentView: View {
                 .foregroundStyle(.secondary)
 
             if workoutManager.isRunning {
-                Button("Stop & discard", role: .destructive) {
-                    workoutManager.stopAndDiscard()
+                Button("Stop & save", role: .destructive) {
+                    workoutManager.stopAndSave()
                 }
             } else {
                 Button("Start test") {
@@ -40,7 +52,7 @@ private struct WorkoutExperimentView: View {
                 .buttonStyle(.borderedProminent)
             }
 
-            Text("This experiment displays live heart rate only. It does not save a workout or send data to your iPhone.")
+            Text("Workouts started from the companion iPhone app collect heart rate and save a Health workout when they end.")
                 .font(.caption2)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
@@ -53,6 +65,8 @@ private struct WorkoutExperimentView: View {
 }
 
 private final class WorkoutExperimentManager: NSObject, ObservableObject {
+    static let shared = WorkoutExperimentManager()
+
     @Published private(set) var heartRateText = "-- bpm"
     @Published private(set) var statusMessage = "Preparing Health access…"
     @Published private(set) var isRunning = false
@@ -60,11 +74,14 @@ private final class WorkoutExperimentManager: NSObject, ObservableObject {
     private let healthStore = HKHealthStore()
     private var session: HKWorkoutSession?
     private var builder: HKLiveWorkoutBuilder?
+    private var isFinishing = false
+    private var isMirroring = false
 
-    func requestAuthorizationIfNeeded() {
+    func requestAuthorizationIfNeeded(completion: @escaping (Bool) -> Void = { _ in }) {
         guard HKHealthStore.isHealthDataAvailable(),
               let heartRate = HKObjectType.quantityType(forIdentifier: .heartRate) else {
             statusMessage = "Health data is unavailable on this Apple Watch."
+            completion(false)
             return
         }
 
@@ -73,24 +90,42 @@ private final class WorkoutExperimentManager: NSObject, ObservableObject {
                 guard let self else { return }
                 if let error {
                     self.statusMessage = "Health access error: \(error.localizedDescription)"
+                    completion(false)
                 } else if success {
                     self.statusMessage = "Ready for a short test."
+                    completion(true)
                 } else {
                     self.statusMessage = "Allow Health access, then try again."
+                    completion(false)
                 }
             }
         }
     }
 
     func start() {
+        let configuration = HKWorkoutConfiguration()
+        configuration.activityType = .other
+        configuration.locationType = .indoor
+        start(configuration: configuration)
+    }
+
+    func startFromCompanion(configuration: HKWorkoutConfiguration) {
+        requestAuthorizationIfNeeded { [weak self] success in
+            guard success else {
+                DispatchQueue.main.async {
+                    self?.statusMessage = "Allow Health access on this Watch before starting a cardio workout."
+                }
+                return
+            }
+            self?.start(configuration: configuration)
+        }
+    }
+
+    private func start(configuration: HKWorkoutConfiguration) {
         guard HKHealthStore.isHealthDataAvailable() else {
             statusMessage = "Health data is unavailable on this Apple Watch."
             return
         }
-
-        let configuration = HKWorkoutConfiguration()
-        configuration.activityType = .other
-        configuration.locationType = .indoor
 
         do {
             let workoutSession = try HKWorkoutSession(healthStore: healthStore, configuration: configuration)
@@ -101,6 +136,8 @@ private final class WorkoutExperimentManager: NSObject, ObservableObject {
 
             session = workoutSession
             builder = workoutBuilder
+            isFinishing = false
+            isMirroring = false
             heartRateText = "-- bpm"
             statusMessage = "Starting live heart-rate test…"
 
@@ -124,18 +161,28 @@ private final class WorkoutExperimentManager: NSObject, ObservableObject {
         }
     }
 
-    func stopAndDiscard() {
+    func stopAndSave() {
+        guard !isFinishing else { return }
         guard let workoutBuilder = builder else {
-            reset(after: "No test is running.")
+            reset(after: "No workout is running.")
             return
         }
 
-        statusMessage = "Stopping and discarding test…"
+        isFinishing = true
+        statusMessage = "Stopping and saving workout…"
         session?.end()
         workoutBuilder.endCollection(withEnd: Date()) { [weak self] _, error in
-            workoutBuilder.discardWorkout()
-            DispatchQueue.main.async {
-                self?.reset(after: error == nil ? "Test discarded. No workout was saved." : "Test discarded after an end error.")
+            guard error == nil else {
+                workoutBuilder.discardWorkout()
+                DispatchQueue.main.async {
+                    self?.reset(after: "Workout could not be saved.")
+                }
+                return
+            }
+            workoutBuilder.finishWorkout { _, finishError in
+                DispatchQueue.main.async {
+                    self?.reset(after: finishError == nil ? "Workout saved to Health." : "Workout ended but could not be saved.")
+                }
             }
         }
     }
@@ -143,6 +190,8 @@ private final class WorkoutExperimentManager: NSObject, ObservableObject {
     private func reset(after message: String) {
         session = nil
         builder = nil
+        isFinishing = false
+        isMirroring = false
         isRunning = false
         statusMessage = message
     }
@@ -152,8 +201,10 @@ extension WorkoutExperimentManager: HKWorkoutSessionDelegate {
     func workoutSession(_ workoutSession: HKWorkoutSession, didChangeTo toState: HKWorkoutSessionState, from fromState: HKWorkoutSessionState, date: Date) {
         if toState == .ended, isRunning {
             DispatchQueue.main.async {
-                self.stopAndDiscard()
+                self.stopAndSave()
             }
+        } else if toState == .running {
+            startMirroringIfNeeded(workoutSession)
         }
     }
 
@@ -161,6 +212,36 @@ extension WorkoutExperimentManager: HKWorkoutSessionDelegate {
         DispatchQueue.main.async {
             self.builder?.discardWorkout()
             self.reset(after: "Test ended: \(error.localizedDescription)")
+        }
+    }
+
+    func workoutSession(_ workoutSession: HKWorkoutSession, didReceiveDataFromRemoteWorkoutSession data: [Data]) {
+        for packet in data {
+            guard
+                let message = try? JSONSerialization.jsonObject(with: packet) as? [String: String],
+                message["command"] == "stop"
+            else {
+                continue
+            }
+            DispatchQueue.main.async {
+                self.stopAndSave()
+            }
+        }
+    }
+
+    private func startMirroringIfNeeded(_ workoutSession: HKWorkoutSession) {
+        guard !isMirroring else { return }
+        isMirroring = true
+        workoutSession.startMirroringToCompanionDevice { [weak self] success, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if !success {
+                    self.isMirroring = false
+                    if let error {
+                        self.statusMessage = "Watch workout is running, but phone connection failed: \(error.localizedDescription)"
+                    }
+                }
+            }
         }
     }
 }

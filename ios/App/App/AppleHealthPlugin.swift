@@ -9,7 +9,9 @@ public class AppleHealthPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "getHeartRateAuthorizationStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestHeartRateAuthorization", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getLatestHeartRate", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "getHeartRateSamples", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "getHeartRateSamples", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "startWatchWorkout", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stopWatchWorkout", returnType: CAPPluginReturnPromise)
     ]
 
     private let healthStore = HKHealthStore()
@@ -169,6 +171,44 @@ public class AppleHealthPlugin: CAPPlugin, CAPBridgedPlugin {
         healthStore.execute(query)
     }
 
+    @objc func startWatchWorkout(_ call: CAPPluginCall) {
+        guard #available(iOS 17.0, *) else {
+            call.reject("This iPhone does not support mirrored Apple Watch workouts.")
+            return
+        }
+
+        WatchWorkoutSessionCoordinator.shared.startWorkout(
+            activity: call.getString("activity") ?? "other"
+        ) { result in
+            DispatchQueue.main.async {
+                switch result {
+                case .success:
+                    call.resolve(["requested": true])
+                case .failure(let error):
+                    call.reject("Unable to start the Apple Watch workout.", nil, error)
+                }
+            }
+        }
+    }
+
+    @objc func stopWatchWorkout(_ call: CAPPluginCall) {
+        guard #available(iOS 17.0, *) else {
+            call.reject("This iPhone does not support mirrored Apple Watch workouts.")
+            return
+        }
+
+        WatchWorkoutSessionCoordinator.shared.stopWorkout { result in
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let pending):
+                    call.resolve(["stopRequested": true, "pending": pending])
+                case .failure(let error):
+                    call.reject("Unable to stop the Apple Watch workout.", nil, error)
+                }
+            }
+        }
+    }
+
     private func parseISO8601Date(_ value: String) -> Date? {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -190,6 +230,130 @@ public class AppleHealthPlugin: CAPPlugin, CAPBridgedPlugin {
             return "unknown"
         @unknown default:
             return "unknown"
+        }
+    }
+}
+
+@available(iOS 17.0, *)
+final class WatchWorkoutSessionCoordinator: NSObject, HKWorkoutSessionDelegate {
+    static let shared = WatchWorkoutSessionCoordinator()
+
+    private let healthStore = HKHealthStore()
+    private var mirroredSession: HKWorkoutSession?
+    private var pendingStop = false
+
+    func configure() {
+        guard HKHealthStore.isHealthDataAvailable() else { return }
+
+        healthStore.workoutSessionMirroringStartHandler = { [weak self] session in
+            self?.acceptMirroredSession(session)
+        }
+    }
+
+    func startWorkout(activity: String, completion: @escaping (Result<Void, Error>) -> Void) {
+        guard HKHealthStore.isHealthDataAvailable() else {
+            completion(.failure(WatchWorkoutError.unavailable))
+            return
+        }
+
+        pendingStop = false
+        let configuration = HKWorkoutConfiguration()
+        switch activity {
+        case "treadmill":
+            configuration.activityType = .running
+            configuration.locationType = .indoor
+        case "cyclingIndoor":
+            configuration.activityType = .cycling
+            configuration.locationType = .indoor
+        case "runningOutdoor":
+            configuration.activityType = .running
+            configuration.locationType = .outdoor
+        default:
+            configuration.activityType = .other
+            configuration.locationType = .unknown
+        }
+
+        healthStore.startWatchApp(with: configuration) { success, error in
+            if let error {
+                completion(.failure(error))
+            } else if success {
+                completion(.success(()))
+            } else {
+                completion(.failure(WatchWorkoutError.startFailed))
+            }
+        }
+    }
+
+    func stopWorkout(completion: @escaping (Result<Bool, Error>) -> Void) {
+        pendingStop = true
+        guard let mirroredSession else {
+            completion(.success(true))
+            return
+        }
+
+        sendStop(to: mirroredSession, completion: completion)
+    }
+
+    private func acceptMirroredSession(_ session: HKWorkoutSession) {
+        session.delegate = self
+        mirroredSession = session
+
+        if pendingStop {
+            sendStop(to: session) { _ in }
+        }
+    }
+
+    private func sendStop(
+        to session: HKWorkoutSession,
+        completion: @escaping (Result<Bool, Error>) -> Void
+    ) {
+        do {
+            let data = try JSONSerialization.data(withJSONObject: ["command": "stop"])
+            session.sendToRemoteWorkoutSession(data: data) { success, error in
+                if let error {
+                    completion(.failure(error))
+                } else if success {
+                    completion(.success(false))
+                } else {
+                    completion(.failure(WatchWorkoutError.stopFailed))
+                }
+            }
+        } catch {
+            completion(.failure(error))
+        }
+    }
+
+    func workoutSession(
+        _ workoutSession: HKWorkoutSession,
+        didChangeTo toState: HKWorkoutSessionState,
+        from fromState: HKWorkoutSessionState,
+        date: Date
+    ) {
+        if toState == .ended {
+            mirroredSession = nil
+        }
+    }
+
+    func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {
+        mirroredSession = nil
+    }
+
+    func workoutSession(_ workoutSession: HKWorkoutSession, didReceiveDataFromRemoteWorkoutSession data: [Data]) {}
+}
+
+private enum WatchWorkoutError: LocalizedError {
+    case startFailed
+    case stopFailed
+    case unavailable
+
+    var errorDescription: String? {
+        switch self {
+        case .startFailed:
+            return "The Apple Watch workout could not start."
+        case .stopFailed:
+            return "The Apple Watch workout could not stop."
+        case .unavailable:
+            return "Apple Health is unavailable on this device."
         }
     }
 }

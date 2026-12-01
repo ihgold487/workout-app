@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   isPlanCompleteFromCompletions,
   markPlanCompleted,
+  reconcilePlanCompletionStatus,
   removeWeekFromWeeklyPrescriptions,
 } from "../src/utils/planLifecycle.js";
 
@@ -62,6 +63,31 @@ test("a deload plan completes only after its final deload week", () => {
       { planWorkoutId: "b", weekNumber: 3 },
     ]),
     true
+  );
+});
+
+test("removing an uncompleted final deload completes an otherwise finished plan", () => {
+  const planWithDeload = {
+    config: { deload: true },
+    durationWeeks: 5,
+    status: "active",
+    workouts,
+  };
+  const completions = [
+    { planWorkoutId: "a", weekNumber: 5 },
+    { planWorkoutId: "b", weekNumber: 5 },
+  ];
+
+  assert.equal(
+    reconcilePlanCompletionStatus(planWithDeload, completions).status,
+    "active"
+  );
+  assert.equal(
+    reconcilePlanCompletionStatus(
+      { ...planWithDeload, config: { deload: false } },
+      completions
+    ).status,
+    "completed"
   );
 });
 

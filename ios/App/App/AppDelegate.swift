@@ -1,5 +1,6 @@
 import UIKit
 import Capacitor
+import HealthKit
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -7,6 +8,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        if #available(iOS 17.0, *) {
+            WatchWorkoutSessionCoordinator.shared.configure()
+        }
+
         if let url = launchOptions?[.url] as? URL,
            url.scheme == "workout",
            url.host == "widget" {

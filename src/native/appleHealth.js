@@ -37,3 +37,19 @@ export async function getHeartRateSamples({ endDate, startDate }) {
 
   return AppleHealth.getHeartRateSamples({ endDate, startDate });
 }
+
+export async function startWatchWorkout({ activity }) {
+  if (!canUseNativeAppleHealth()) {
+    return { requested: false };
+  }
+
+  return AppleHealth.startWatchWorkout({ activity });
+}
+
+export async function stopWatchWorkout() {
+  if (!canUseNativeAppleHealth()) {
+    return { stopRequested: false };
+  }
+
+  return AppleHealth.stopWatchWorkout();
+}

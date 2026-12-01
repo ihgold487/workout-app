@@ -19,12 +19,14 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Workout displays live heart rate during an explicitly started Apple Watch experiment.</string>
+	<string>Workout records heart rate during cardio workouts started from the companion iPhone app.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Workout starts a temporary test session that is discarded and never saved.</string>
+	<string>Workout saves an Apple Health workout with heart-rate data for a cardio workout you start in the companion iPhone app.</string>
 	<key>WKCompanionAppBundleIdentifier</key>
 	<string>com.ihgold487.workoutapp</string>
 	<key>WKRunsIndependentlyOfCompanionApp</key>
+	<true/>
+	<key>WKApplication</key>
 	<true/>
 </dict>
 </plist>

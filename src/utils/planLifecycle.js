@@ -51,6 +51,12 @@ export function isPlanCompleteFromCompletions(plan = {}, completions = []) {
   );
 }
 
+export function reconcilePlanCompletionStatus(plan = {}, completions = []) {
+  return isPlanCompleteFromCompletions(plan, completions)
+    ? { ...plan, status: "completed" }
+    : plan;
+}
+
 export function markPlanCompleted(plans = [], planId) {
   return plans.map((plan) =>
     String(plan.id) === String(planId)

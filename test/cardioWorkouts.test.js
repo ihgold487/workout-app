@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   CARDIO_WORKOUT_FORMATS,
+  createCardioWorkoutExport,
   calculateCardioWorkoutDuration,
   createCardioCompletionDefaults,
   createCardioWorkoutLog,
+  getCardioWorkoutExportFilename,
   createCardioWorkoutSegments,
   getCardioExercises,
   getCardioIntervalTimerState,
@@ -307,6 +309,65 @@ test("stores normalized heart-rate samples and a summary with a cardio log", () 
 
   assert.deepEqual(log.results.heartRate.samples, summary.samples);
   assert.equal(log.results.heartRate.averageBeatsPerMinute, 131.4);
+});
+
+test("keeps optional cool-down heart rate separate from workout heart rate", () => {
+  const samples = [
+    { beatsPerMinute: 150, sampledAt: "2026-11-25T10:00:00.000Z" },
+    { beatsPerMinute: 145, sampledAt: "2026-11-25T10:01:00.000Z" },
+    { beatsPerMinute: 132, sampledAt: "2026-11-25T10:02:30.000Z" },
+    { beatsPerMinute: 116, sampledAt: "2026-11-25T10:04:00.000Z" },
+  ];
+  const log = createCardioWorkoutLog(
+    { exercise: { name: "Bike" }, format: "steady", id: "bike", name: "Bike" },
+    {},
+    "",
+    "2026-11-25T10:00:00.000Z",
+    120,
+    samples,
+    {
+      coolDown: {
+        endedAt: "2026-11-25T10:04:00.000Z",
+        startedAt: "2026-11-25T10:02:00.000Z",
+        workoutTimerDurationSeconds: 120,
+      },
+      heartRateEndAt: "2026-11-25T10:04:00.000Z",
+    }
+  );
+
+  assert.deepEqual(
+    log.results.heartRate.samples.map((sample) => sample.beatsPerMinute),
+    [150, 145]
+  );
+  assert.deepEqual(
+    log.results.coolDownHeartRate.samples.map((sample) => sample.beatsPerMinute),
+    [132, 116]
+  );
+  assert.equal(log.results.coolDownHeartRate.durationSeconds, 120);
+  assert.equal(log.results.coolDownHeartRate.heartRateChangeBeatsPerMinute, -16);
+  assert.equal(log.results.durationSeconds, 120);
+});
+
+test("creates a portable JSON export envelope for a completed cardio workout", () => {
+  const workout = {
+    completedAt: "2026-12-01T16:00:00.000Z",
+    exercise: { name: "Treadmill" },
+    id: "log-1",
+    results: { heartRate: { averageBeatsPerMinute: 128 } },
+    templateName: "Interval run",
+  };
+  const exported = createCardioWorkoutExport(
+    workout,
+    new Date("2026-12-01T18:00:00.000Z")
+  );
+
+  assert.deepEqual(exported, {
+    exportedAt: "2026-12-01T18:00:00.000Z",
+    format: "workout-app.completed-cardio-workout",
+    formatVersion: 1,
+    workout,
+  });
+  assert.equal(getCardioWorkoutExportFilename(workout), "2026-12-01-interval-run.json");
 });
 
 test("persists cardio summary metrics in canonical units and creates phase segments", () => {

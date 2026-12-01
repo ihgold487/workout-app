@@ -420,8 +420,57 @@ export function summarizeCardioHeartRateSamples(
   };
 }
 
+function createCoolDownHeartRateSummary(samples, { endedAt, startedAt }) {
+  const heartRate = summarizeCardioHeartRateSamples(samples, {
+    endAt: endedAt,
+    startedAt,
+  });
+  if (!heartRate) return null;
+
+  const startMilliseconds = Date.parse(startedAt || "");
+  const endMilliseconds = Date.parse(endedAt || "");
+  const firstSample = heartRate.samples.at(0);
+  const lastSample = heartRate.samples.at(-1);
+
+  return {
+    ...heartRate,
+    durationSeconds:
+      Number.isFinite(startMilliseconds) && Number.isFinite(endMilliseconds)
+        ? Math.max(0, Math.round((endMilliseconds - startMilliseconds) / 1000))
+        : null,
+    endedAt,
+    heartRateChangeBeatsPerMinute:
+      firstSample && lastSample
+        ? Math.round((lastSample.beatsPerMinute - firstSample.beatsPerMinute) * 10) / 10
+        : null,
+    startedAt,
+  };
+}
+
 export function getDefaultCardioWorkoutName(exercise, format) {
   return `${exercise?.name || "Cardio"} ${getCardioWorkoutFormatLabel(format)}`;
+}
+
+export function createCardioWorkoutExport(workout, exportedAt = new Date()) {
+  return {
+    exportedAt: exportedAt.toISOString(),
+    format: "workout-app.completed-cardio-workout",
+    formatVersion: 1,
+    workout: structuredClone(workout),
+  };
+}
+
+export function getCardioWorkoutExportFilename(workout) {
+  const completedAt = new Date(workout?.completedAt || workout?.completed_at);
+  const date = Number.isFinite(completedAt.getTime())
+    ? completedAt.toISOString().slice(0, 10)
+    : new Date().toISOString().slice(0, 10);
+  const name = String(workout?.templateName || workout?.exercise?.name || "cardio-workout")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "cardio-workout";
+
+  return `${date}-${name}.json`;
 }
 
 export function createCardioWorkoutLog(
@@ -430,15 +479,32 @@ export function createCardioWorkoutLog(
   notes,
   startedAt,
   timerDurationSeconds = null,
-  heartRateSamples = []
+  heartRateSamples = [],
+  { coolDown = null, heartRateEndAt = null } = {}
 ) {
   const completedAt = new Date().toISOString();
   const recordedTimerDuration = optionalPositiveNumber(timerDurationSeconds);
   const normalizedResults = normalizeCardioResults(results);
+  const sampleWindowEndAt = heartRateEndAt || completedAt;
+  const coolDownStartedAt = coolDown?.startedAt;
+  const coolDownEndedAt = coolDown?.endedAt;
+  const coolDownStartsAfterWorkout =
+    Number.isFinite(Date.parse(coolDownStartedAt || "")) &&
+    Date.parse(coolDownStartedAt) >= Date.parse(startedAt || "");
+  const hasCompletedCoolDown =
+    coolDownStartsAfterWorkout &&
+    Number.isFinite(Date.parse(coolDownEndedAt || "")) &&
+    Date.parse(coolDownEndedAt) >= Date.parse(coolDownStartedAt);
   const heartRate = summarizeCardioHeartRateSamples(heartRateSamples, {
-    endAt: completedAt,
+    endAt: hasCompletedCoolDown ? coolDownStartedAt : sampleWindowEndAt,
     startedAt,
   });
+  const coolDownHeartRate = hasCompletedCoolDown
+    ? createCoolDownHeartRateSummary(heartRateSamples, {
+        endedAt: coolDownEndedAt,
+        startedAt: coolDownStartedAt,
+      })
+    : null;
   const segmentDuration =
     recordedTimerDuration ?? normalizedResults.durationSeconds ?? null;
 
@@ -455,6 +521,7 @@ export function createCardioWorkoutLog(
         ? { durationSeconds: recordedTimerDuration }
         : {}),
       ...(heartRate ? { heartRate } : {}),
+      ...(coolDownHeartRate ? { coolDownHeartRate } : {}),
     },
     segments: createCardioWorkoutSegments(template.prescription, segmentDuration),
     startedAt: startedAt || null,
