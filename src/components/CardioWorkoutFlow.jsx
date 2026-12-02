@@ -39,6 +39,14 @@ import {
   canUseNativeWorkoutIdleTimer,
   setNativeWorkoutAutoLockEnabled,
 } from "../native/workoutIdleTimer";
+import {
+  addExternalHeartRateConnectionListener,
+  addExternalHeartRateListener,
+  canUseNativeExternalHeartRate,
+  connectExternalHeartRateMonitor,
+  disconnectExternalHeartRateMonitor,
+  scanForExternalHeartRateMonitors,
+} from "../native/externalHeartRate";
 
 function Field({ children, label }) {
   return (
@@ -286,6 +294,158 @@ function AppleHealthHeartRateExperiment() {
           )}
       </>
       )}
+    </AppSectionCard>
+  );
+}
+
+function ExternalHeartRateExperiment() {
+  const [devices, setDevices] = useState([]);
+  const [status, setStatus] = useState("idle");
+  const [message, setMessage] = useState("");
+  const [connectedDevice, setConnectedDevice] = useState(null);
+  const [latestSample, setLatestSample] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let heartRateListener;
+    let connectionListener;
+
+    Promise.all([
+      addExternalHeartRateListener((sample) => {
+        if (!cancelled) {
+          setLatestSample(sample);
+          setStatus("connected");
+        }
+      }),
+      addExternalHeartRateConnectionListener((state) => {
+        if (cancelled) return;
+
+        if (!state.connected) {
+          setConnectedDevice(null);
+          setStatus("idle");
+          if (state.message) setMessage(state.message);
+        }
+      }),
+    ]).then(([heartRate, connection]) => {
+      if (cancelled) {
+        void heartRate.remove();
+        void connection.remove();
+        return;
+      }
+
+      heartRateListener = heartRate;
+      connectionListener = connection;
+    });
+
+    return () => {
+      cancelled = true;
+      void heartRateListener?.remove();
+      void connectionListener?.remove();
+    };
+  }, []);
+
+  const scan = async () => {
+    setStatus("scanning");
+    setMessage("");
+    setLatestSample(null);
+
+    try {
+      const foundDevices = await scanForExternalHeartRateMonitors();
+      setDevices(foundDevices);
+      setStatus("idle");
+      setMessage(
+        foundDevices.length
+          ? "Choose the COROS monitor to connect it for this test."
+          : "No Bluetooth heart-rate monitor was found. Wear the COROS HR31 so its green lights are active, then scan again."
+      );
+    } catch (error) {
+      setStatus("idle");
+      setMessage(error?.message || "Unable to scan for Bluetooth heart-rate monitors.");
+    }
+  };
+
+  const connect = async (device) => {
+    setStatus("connecting");
+    setMessage("");
+
+    try {
+      const result = await connectExternalHeartRateMonitor(device.deviceId);
+      setConnectedDevice({
+        deviceId: result.deviceId || device.deviceId,
+        name: result.name || device.name,
+      });
+      setStatus("connected");
+      setMessage("Connected. Waiting for a live heart-rate reading…");
+    } catch (error) {
+      setStatus("idle");
+      setMessage(error?.message || "Unable to connect to that heart-rate monitor.");
+    }
+  };
+
+  const disconnect = async () => {
+    await disconnectExternalHeartRateMonitor();
+    setConnectedDevice(null);
+    setLatestSample(null);
+    setStatus("idle");
+    setMessage("Disconnected from the external heart-rate monitor.");
+  };
+
+  return (
+    <AppSectionCard className="cardio-apple-health-experiment">
+      <AppSectionHeading
+        eyebrow="Step 1: connection test"
+        subtitle="This is an isolated Bluetooth test. It does not start or stop a Watch workout, record samples, or change the existing Apple Health workflow."
+        title="External heart-rate monitor"
+      />
+      <p className="cardio-apple-health-experiment__status">
+        Wear the COROS HR31, then scan and connect. A live BPM value here proves the phone can receive its Bluetooth heart-rate stream.
+      </p>
+
+      <button
+        className="app-secondary-action"
+        disabled={status === "scanning" || status === "connecting"}
+        onClick={scan}
+        type="button"
+      >
+        <RefreshCw size={16} />
+        {status === "scanning" ? "Scanning for HR monitors…" : "Scan for heart-rate monitors"}
+      </button>
+
+      {devices.length > 0 && !connectedDevice && (
+        <div style={{ display: "grid", gap: "8px" }}>
+          {devices.map((device) => (
+            <button
+              className="app-secondary-action"
+              disabled={status === "connecting"}
+              key={device.deviceId}
+              onClick={() => connect(device)}
+              type="button"
+            >
+              <HeartPulse size={16} />
+              {status === "connecting" ? "Connecting…" : `Connect ${device.name}`}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {connectedDevice && (
+        <div className="cardio-heart-rate-window__reading">
+          <strong>
+            {latestSample?.beatsPerMinute != null
+              ? `${Math.round(latestSample.beatsPerMinute)} bpm`
+              : "Connected"}
+          </strong>
+          <span>{connectedDevice.name}</span>
+          {latestSample?.sampledAt && (
+            <small>Latest reading {formatHeartRateTimestamp(latestSample.sampledAt)}</small>
+          )}
+          <button className="app-secondary-action" onClick={disconnect} type="button">
+            Disconnect test
+          </button>
+        </div>
+      )}
+
+      {message && <p className="cardio-apple-health-experiment__status">{message}</p>}
     </AppSectionCard>
   );
 }
@@ -1261,6 +1421,7 @@ function CardioWorkoutTemplateView({ onEdit, onStart, template }) {
       </div>
 
       {canUseNativeAppleHealth() && <AppleHealthHeartRateExperiment />}
+      {canUseNativeExternalHeartRate() && <ExternalHeartRateExperiment />}
 
       <div className="template-view__start-bar">
         <button

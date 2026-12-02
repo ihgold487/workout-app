@@ -1,4 +1,5 @@
 import Capacitor
+import CoreBluetooth
 import HealthKit
 
 @objc(AppleHealthPlugin)
@@ -230,6 +231,272 @@ public class AppleHealthPlugin: CAPPlugin, CAPBridgedPlugin {
             return "unknown"
         @unknown default:
             return "unknown"
+        }
+    }
+}
+
+@objc(ExternalHeartRatePlugin)
+public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralManagerDelegate, CBPeripheralDelegate {
+    public let identifier = "ExternalHeartRatePlugin"
+    public let jsName = "ExternalHeartRate"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "scanForHeartRateMonitors", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "connect", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "disconnect", returnType: CAPPluginReturnPromise)
+    ]
+
+    private let heartRateService = CBUUID(string: "180D")
+    private let heartRateMeasurement = CBUUID(string: "2A37")
+    private var centralManager: CBCentralManager?
+    private var discoveredPeripherals: [UUID: CBPeripheral] = [:]
+    private var scanCall: CAPPluginCall?
+    private var connectCall: CAPPluginCall?
+    private var connectedPeripheral: CBPeripheral?
+    private var scanTimeout: DispatchWorkItem?
+
+    @objc func scanForHeartRateMonitors(_ call: CAPPluginCall) {
+        ensureCentralManager()
+
+        guard centralManager?.state == .poweredOn else {
+            scanCall = call
+            return
+        }
+
+        beginScan(call)
+    }
+
+    @objc func connect(_ call: CAPPluginCall) {
+        guard let deviceId = call.getString("deviceId"),
+              let identifier = UUID(uuidString: deviceId),
+              let peripheral = discoveredPeripherals[identifier] else {
+            call.reject("Choose a heart-rate monitor from a fresh scan first.")
+            return
+        }
+
+        ensureCentralManager()
+        guard centralManager?.state == .poweredOn else {
+            call.reject(bluetoothUnavailableMessage())
+            return
+        }
+
+        scanTimeout?.cancel()
+        centralManager?.stopScan()
+
+        if let connectedPeripheral,
+           connectedPeripheral.identifier != peripheral.identifier {
+            centralManager?.cancelPeripheralConnection(connectedPeripheral)
+        }
+
+        connectCall = call
+        centralManager?.connect(peripheral)
+    }
+
+    @objc func disconnect(_ call: CAPPluginCall) {
+        scanTimeout?.cancel()
+        centralManager?.stopScan()
+
+        if let connectedPeripheral {
+            centralManager?.cancelPeripheralConnection(connectedPeripheral)
+        }
+
+        connectedPeripheral = nil
+        notifyListeners("connectionState", data: ["connected": false])
+        call.resolve(["disconnected": true])
+    }
+
+    public func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        guard central.state == .poweredOn else {
+            if let scanCall {
+                self.scanCall = nil
+                scanCall.reject(bluetoothUnavailableMessage())
+            }
+            return
+        }
+
+        if let scanCall {
+            self.scanCall = nil
+            beginScan(scanCall)
+        }
+    }
+
+    public func centralManager(
+        _ central: CBCentralManager,
+        didDiscover peripheral: CBPeripheral,
+        advertisementData: [String: Any],
+        rssi RSSI: NSNumber
+    ) {
+        discoveredPeripherals[peripheral.identifier] = peripheral
+    }
+
+    public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        connectedPeripheral = peripheral
+        peripheral.delegate = self
+        peripheral.discoverServices([heartRateService])
+    }
+
+    public func centralManager(
+        _ central: CBCentralManager,
+        didFailToConnect peripheral: CBPeripheral,
+        error: Error?
+    ) {
+        rejectConnection(error?.localizedDescription ?? "The heart-rate monitor could not connect.")
+    }
+
+    public func centralManager(
+        _ central: CBCentralManager,
+        didDisconnectPeripheral peripheral: CBPeripheral,
+        error: Error?
+    ) {
+        let wasConnected = connectedPeripheral?.identifier == peripheral.identifier
+        connectedPeripheral = nil
+
+        if connectCall != nil {
+            rejectConnection(error?.localizedDescription ?? "The heart-rate monitor disconnected before it was ready.")
+            return
+        }
+
+        if wasConnected {
+            notifyListeners("connectionState", data: [
+                "connected": false,
+                "message": error?.localizedDescription ?? "Heart-rate monitor disconnected."
+            ])
+        }
+    }
+
+    public func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        if let error {
+            rejectConnection(error.localizedDescription)
+            return
+        }
+
+        guard let service = peripheral.services?.first(where: { $0.uuid == heartRateService }) else {
+            rejectConnection("This device does not expose the Bluetooth heart-rate service.")
+            return
+        }
+
+        peripheral.discoverCharacteristics([heartRateMeasurement], for: service)
+    }
+
+    public func peripheral(
+        _ peripheral: CBPeripheral,
+        didDiscoverCharacteristicsFor service: CBService,
+        error: Error?
+    ) {
+        if let error {
+            rejectConnection(error.localizedDescription)
+            return
+        }
+
+        guard let characteristic = service.characteristics?.first(where: {
+            $0.uuid == heartRateMeasurement
+        }) else {
+            rejectConnection("This device does not expose Bluetooth heart-rate readings.")
+            return
+        }
+
+        peripheral.setNotifyValue(true, for: characteristic)
+        connectCall?.resolve([
+            "connected": true,
+            "deviceId": peripheral.identifier.uuidString,
+            "name": peripheral.name ?? "Heart-rate monitor"
+        ])
+        connectCall = nil
+        notifyListeners("connectionState", data: [
+            "connected": true,
+            "deviceId": peripheral.identifier.uuidString,
+            "name": peripheral.name ?? "Heart-rate monitor"
+        ])
+    }
+
+    public func peripheral(
+        _ peripheral: CBPeripheral,
+        didUpdateValueFor characteristic: CBCharacteristic,
+        error: Error?
+    ) {
+        guard error == nil,
+              characteristic.uuid == heartRateMeasurement,
+              let data = characteristic.value,
+              let beatsPerMinute = parseHeartRate(data) else {
+            return
+        }
+
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        notifyListeners("heartRateSample", data: [
+            "beatsPerMinute": beatsPerMinute,
+            "sampledAt": formatter.string(from: Date()),
+            "sourceName": peripheral.name ?? "External Bluetooth heart-rate monitor"
+        ])
+    }
+
+    private func ensureCentralManager() {
+        if centralManager == nil {
+            centralManager = CBCentralManager(delegate: self, queue: .main)
+        }
+    }
+
+    private func beginScan(_ call: CAPPluginCall) {
+        discoveredPeripherals.removeAll()
+        scanTimeout?.cancel()
+        centralManager?.scanForPeripherals(withServices: [heartRateService])
+
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let activeCall = self.scanCall ?? call
+            self.centralManager?.stopScan()
+            self.scanCall = nil
+            activeCall.resolve(["devices": self.discoveredDevicePayloads()])
+        }
+        scanTimeout = timeout
+        scanCall = call
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: timeout)
+    }
+
+    private func discoveredDevicePayloads() -> [[String: Any]] {
+        discoveredPeripherals.values
+            .map { peripheral in
+                [
+                    "deviceId": peripheral.identifier.uuidString,
+                    "name": peripheral.name ?? "Unnamed heart-rate monitor"
+                ]
+            }
+            .sorted { ($0["name"] as? String ?? "") < ($1["name"] as? String ?? "") }
+    }
+
+    private func rejectConnection(_ message: String) {
+        connectCall?.reject(message)
+        connectCall = nil
+        connectedPeripheral = nil
+        notifyListeners("connectionState", data: ["connected": false, "message": message])
+    }
+
+    private func parseHeartRate(_ data: Data) -> Int? {
+        let bytes = [UInt8](data)
+        guard bytes.count >= 2 else { return nil }
+
+        let isSixteenBit = bytes[0] & 0x01 != 0
+        if isSixteenBit {
+            guard bytes.count >= 3 else { return nil }
+            return Int(UInt16(bytes[1]) | UInt16(bytes[2]) << 8)
+        }
+
+        return Int(bytes[1])
+    }
+
+    private func bluetoothUnavailableMessage() -> String {
+        guard let state = centralManager?.state else {
+            return "Bluetooth is still preparing. Try again in a moment."
+        }
+
+        switch state {
+        case .unauthorized:
+            return "Allow Bluetooth access for Workout in iPhone Settings, then try again."
+        case .poweredOff:
+            return "Turn on Bluetooth on this iPhone, then try again."
+        case .unsupported:
+            return "Bluetooth heart-rate monitors are unsupported on this iPhone."
+        default:
+            return "Bluetooth is still preparing. Try again in a moment."
         }
     }
 }

@@ -7,6 +7,7 @@ class MainViewController: CAPBridgeViewController {
 
         bridge?.registerPluginInstance(WorkoutIdleTimerPlugin())
         bridge?.registerPluginInstance(AppleHealthPlugin())
+        bridge?.registerPluginInstance(ExternalHeartRatePlugin())
         bridge?.registerPluginInstance(PickerHapticsPlugin())
         bridge?.registerPluginInstance(ProvisioningExpiryPlugin())
         bridge?.registerPluginInstance(SpotifyPlaybackPlugin())
