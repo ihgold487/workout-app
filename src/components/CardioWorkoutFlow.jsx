@@ -1099,6 +1099,15 @@ export function CardioWorkoutEditor({
       </div>
 
       <div className="app-section-card" style={{ display: "grid", gap: "14px" }}>
+        <CompactField label="Workout name">
+          <input
+            autoCapitalize="words"
+            onChange={(event) => setName(event.target.value)}
+            placeholder={getDefaultCardioWorkoutName(selectedExercise, format)}
+            value={name}
+          />
+        </CompactField>
+
         <CompactField label="Cardio exercise">
           <select onChange={(event) => setExerciseId(event.target.value)} value={exerciseId}>
             {cardioExercises.map((exercise) => (
@@ -1125,13 +1134,6 @@ export function CardioWorkoutEditor({
           </select>
         </CompactField>
 
-        <CompactField label="Workout name (optional)">
-          <input
-            onChange={(event) => setName(event.target.value)}
-            placeholder={getDefaultCardioWorkoutName(selectedExercise, format)}
-            value={name}
-          />
-        </CompactField>
       </div>
 
       <div className="app-section-card" style={{ display: "grid", gap: "14px" }}>
