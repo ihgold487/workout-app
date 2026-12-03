@@ -1747,6 +1747,120 @@ code {
   color: var(--accent);
 }
 
+.cardio-phase-ribbon {
+  align-items: stretch;
+  display: flex;
+  gap: 8px;
+  margin: 0 -20px;
+  overflow-x: auto;
+  padding: 2px 20px 4px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.cardio-phase-ribbon::-webkit-scrollbar {
+  display: none;
+}
+
+.cardio-phase-ribbon__item {
+  align-items: center;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-sizing: border-box;
+  color: var(--text-muted);
+  display: grid;
+  flex: 0 0 74px;
+  gap: 3px;
+  justify-items: center;
+  min-height: 64px;
+  padding: 6px 5px;
+  position: relative;
+  text-align: center;
+  transition: border-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease;
+}
+
+.cardio-phase-ribbon__item[data-active="true"] {
+  background: color-mix(in srgb, var(--phase-color) 12%, var(--surface-raised));
+  border-color: var(--phase-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--phase-color) 24%, transparent);
+  color: var(--text-h);
+}
+
+.cardio-phase-ribbon__item[data-complete="true"] {
+  opacity: 0.62;
+}
+
+.cardio-phase-ribbon__item--intervals {
+  flex-basis: 112px;
+}
+
+.cardio-phase-ribbon__icon {
+  align-items: center;
+  background: color-mix(in srgb, var(--phase-color) 16%, var(--surface-muted));
+  border-radius: 999px;
+  color: var(--phase-color);
+  display: inline-flex;
+  height: 26px;
+  justify-content: center;
+  width: 26px;
+}
+
+.cardio-phase-ribbon__item[data-complete="true"] .cardio-phase-ribbon__icon {
+  background: color-mix(in srgb, #16a34a 16%, var(--surface-muted));
+  color: #16a34a;
+}
+
+.cardio-phase-ribbon__interval-icons {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.cardio-phase-ribbon__interval-icons .cardio-phase-ribbon__icon[data-current="true"] {
+  box-shadow: 0 0 0 2px var(--phase-color);
+}
+
+.cardio-phase-ribbon__label {
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.05;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  width: 100%;
+}
+
+.cardio-phase-ribbon__detail {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.cardio-workout-actions-sheet {
+  animation: cardioWorkoutActionsSheetSlideUp 320ms cubic-bezier(.16, 1, .3, 1) both;
+  will-change: opacity, transform;
+}
+
+@keyframes cardioWorkoutActionsSheetSlideUp {
+  from {
+    opacity: 0.25;
+    transform: translateY(calc(100% + 24px));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cardio-workout-actions-sheet {
+    animation: none;
+  }
+}
+
 .cardio-apple-health-experiment {
   display: grid;
   gap: 12px;

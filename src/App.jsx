@@ -10633,7 +10633,7 @@ export default function App() {
   }
 
   function goHome() {
-    if (templatePreviewEditActive) {
+    if (templatePreviewEditActive || cardioWorkoutEditorOpen) {
       return;
     }
 
@@ -10661,7 +10661,7 @@ export default function App() {
   }
 
   function goExercises() {
-    if (templatePreviewEditActive) {
+    if (templatePreviewEditActive || cardioWorkoutEditorOpen) {
       return;
     }
 
@@ -10680,7 +10680,7 @@ export default function App() {
   }
 
   function goPlans() {
-    if (templatePreviewEditActive) {
+    if (templatePreviewEditActive || cardioWorkoutEditorOpen) {
       return;
     }
 
@@ -10720,7 +10720,7 @@ export default function App() {
   }
 
   function goNutrition() {
-    if (templatePreviewEditActive) {
+    if (templatePreviewEditActive || cardioWorkoutEditorOpen) {
       return;
     }
 
@@ -10739,7 +10739,7 @@ export default function App() {
   }
 
   function goSettings() {
-    if (templatePreviewEditActive) {
+    if (templatePreviewEditActive || cardioWorkoutEditorOpen) {
       return;
     }
 
@@ -10776,7 +10776,7 @@ export default function App() {
   }
 
   function openPlanEditor(plan) {
-    if (templatePreviewEditActive) {
+    if (templatePreviewEditActive || cardioWorkoutEditorOpen) {
       return;
     }
 
@@ -10855,15 +10855,15 @@ export default function App() {
             <button
               key={item.key}
               aria-current={active ? "page" : undefined}
-              disabled={templatePreviewEditActive}
+              disabled={templatePreviewEditActive || cardioWorkoutEditorOpen}
               onClick={item.onClick}
               title={
-                templatePreviewEditActive
+                templatePreviewEditActive || cardioWorkoutEditorOpen
                   ? "Finish workout edits with OK or Cancel first."
                   : item.label
               }
               style={
-                templatePreviewEditActive
+                templatePreviewEditActive || cardioWorkoutEditorOpen
                   ? {
                       ...(active
                         ? activeBottomNavButtonStyle

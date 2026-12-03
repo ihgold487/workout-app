@@ -8,6 +8,7 @@ export const CARDIO_WORKOUT_FORMATS = {
 export const CARDIO_PHASE_DEFAULT_COLORS = {
   cooldown: "#3f5f9b",
   recovery: "#ea7a17",
+  rest: "#7b8794",
   warmup: "#ca8a04",
   work: "#2f8a6a",
 };
@@ -145,6 +146,7 @@ export function normalizeCardioPrescription({ format, values = {} }) {
   const work = phase("work");
   const recovery = phase("recovery");
   const cooldown = phase("cooldown");
+  const rest = phase("rest");
   const rounds = optionalPositiveNumber(values.rounds);
 
   // Existing templates stored a steady-state duration and targets at the
@@ -165,6 +167,7 @@ export function normalizeCardioPrescription({ format, values = {} }) {
     cooldown,
     format,
     recovery,
+    rest,
     rounds: normalizedRounds,
     warmup,
     work,
@@ -175,6 +178,7 @@ export function normalizeCardioPrescription({ format, values = {} }) {
     ...(Object.keys(work).length > 0 ? { work } : {}),
     ...(Object.keys(recovery).length > 0 ? { recovery } : {}),
     ...(Object.keys(cooldown).length > 0 ? { cooldown } : {}),
+    ...(Object.keys(rest).length > 0 ? { rest } : {}),
     plannedDistanceMeters: milesToMeters(values.plannedDistanceMiles),
     plannedDurationSeconds,
     rounds: normalizedRounds,
@@ -195,6 +199,7 @@ export function calculateCardioWorkoutDuration(prescription = {}) {
     optionalPositiveNumber(prescription.warmupDurationSeconds) || 0;
   const cooldownDuration = phaseDuration(prescription.cooldown) ||
     optionalPositiveNumber(prescription.cooldownDurationSeconds) || 0;
+  const restDuration = phaseDuration(prescription.rest) || 0;
   const legacySteadyDuration = optionalPositiveNumber(
     prescription.plannedDurationSeconds
   ) || 0;
@@ -205,7 +210,8 @@ export function calculateCardioWorkoutDuration(prescription = {}) {
   return warmupDuration +
     effectiveRounds * effectiveWorkDuration +
     effectiveRounds * recoveryDuration +
-    cooldownDuration || null;
+    cooldownDuration +
+    restDuration || null;
 }
 
 export function getCardioWorkoutPhases(prescription = {}) {
@@ -217,6 +223,7 @@ export function getCardioWorkoutPhases(prescription = {}) {
   const recovery = prescription.recovery || {};
   const warmup = prescription.warmup || {};
   const cooldown = prescription.cooldown || {};
+  const rest = prescription.rest || {};
   const workDuration = phaseDuration(work) ||
     optionalPositiveNumber(prescription.workDurationSeconds) ||
     (rounds <= 1 ? legacySteadyDuration : 0);
@@ -237,6 +244,8 @@ export function getCardioWorkoutPhases(prescription = {}) {
           ? "Warm-up"
           : kind === "cooldown"
             ? "Cool-down"
+            : kind === "rest"
+            ? "Rest"
             : kind === "recovery"
               ? "Recovery"
               : "Working"),
@@ -255,7 +264,8 @@ export function getCardioWorkoutPhases(prescription = {}) {
     addPhase("work", work, workDuration, round + 1);
     addPhase("recovery", recovery, recoveryDuration, round + 1);
   }
-  addPhase("cooldown", cooldown, phaseDuration(cooldown));
+  addPhase("cooldown", cooldown, phaseDuration(cooldown) || optionalPositiveNumber(prescription.cooldownDurationSeconds));
+  addPhase("rest", rest, phaseDuration(rest));
 
   return phases;
 }

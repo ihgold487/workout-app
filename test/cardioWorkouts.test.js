@@ -161,6 +161,31 @@ test("uses the default phase palette in workout previews", () => {
   );
 });
 
+test("adds an optional final Rest phase after the planned Cool-down", () => {
+  const prescription = normalizeCardioPrescription({
+    format: CARDIO_WORKOUT_FORMATS.steady,
+    values: {
+      cooldownDurationSeconds: "30",
+      restDurationSeconds: "45",
+      workDurationSeconds: "120",
+    },
+  });
+
+  assert.equal(calculateCardioWorkoutDuration(prescription), 195);
+  assert.deepEqual(
+    getCardioWorkoutPhases(prescription).map((phase) => ({
+      durationSeconds: phase.durationSeconds,
+      kind: phase.kind,
+      label: phase.label,
+    })),
+    [
+      { durationSeconds: 120, kind: "work", label: "Working" },
+      { durationSeconds: 30, kind: "cooldown", label: "Cool-down" },
+      { durationSeconds: 45, kind: "rest", label: "Rest" },
+    ]
+  );
+});
+
 test("continues to read the original flat HIIT prescription shape", () => {
   const legacyPrescription = {
     recoveryDurationSeconds: 90,

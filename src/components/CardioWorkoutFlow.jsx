@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, ArrowLeft, Check, ChevronLeft, Download, HeartPulse, Pause, Pencil, Play, RefreshCw, RotateCcw, Save, SlidersHorizontal, Square, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ChevronLeft, Coffee, Download, HeartPulse, Pause, Pencil, Play, RefreshCw, RotateCcw, Save, SkipForward, SlidersHorizontal, Square, Trash2, Wind, X, Zap } from "lucide-react";
 import { AppPageHeader, AppSectionCard, AppSectionHeading } from "./ui/AppSurface";
 import {
   canUseNativeAppleHealth,
@@ -122,6 +122,137 @@ function formatCurrentCardioActivity(phase, targetMode) {
     target.cadenceRpm != null && Number.isFinite(Number(target.cadenceRpm)) ? `${target.cadenceRpm} RPM` : null,
   ].filter(Boolean);
   return settings.length > 0 ? settings.join(" · ") : phase.label;
+}
+
+function getCardioPhaseIcon(kind) {
+  return {
+    cooldown: Wind,
+    recovery: RefreshCw,
+    rest: Coffee,
+    warmup: Play,
+    work: Zap,
+  }[kind] || HeartPulse;
+}
+
+function getCardioPhaseRibbonItems(phases, isHiit) {
+  const items = [];
+  let phaseIndex = 0;
+
+  while (phaseIndex < phases.length) {
+    const phase = phases[phaseIndex];
+
+    if (isHiit && (phase.kind === "work" || phase.kind === "recovery")) {
+      const intervalPhases = [];
+
+      while (
+        phaseIndex < phases.length &&
+        (phases[phaseIndex].kind === "work" || phases[phaseIndex].kind === "recovery")
+      ) {
+        intervalPhases.push({ ...phases[phaseIndex], phaseIndex });
+        phaseIndex += 1;
+      }
+
+      items.push({
+        kind: "intervals",
+        phases: intervalPhases,
+        roundCount: Math.max(...intervalPhases.map((item) => item.index || 1)),
+      });
+      continue;
+    }
+
+    items.push({ kind: "phase", phase: { ...phase, phaseIndex } });
+    phaseIndex += 1;
+  }
+
+  return items;
+}
+
+function CardioPhaseRibbon({ completed, phaseIndex, phases, timerStatus, workoutFormat }) {
+  const items = getCardioPhaseRibbonItems(
+    phases,
+    workoutFormat === CARDIO_WORKOUT_FORMATS.hiit
+  );
+
+  if (items.length === 0) return null;
+
+  return (
+    <div aria-label="Workout phases" className="cardio-phase-ribbon" role="list">
+      {items.map((item) => {
+        const itemPhases = item.kind === "intervals" ? item.phases : [item.phase];
+        const itemPhaseIndexes = itemPhases.map((phase) => phase.phaseIndex);
+        const isComplete = completed || itemPhaseIndexes.every((index) => index < phaseIndex);
+        const isCurrent = !completed && itemPhaseIndexes.includes(phaseIndex);
+        const isActive = isCurrent && timerStatus !== "stopped";
+
+        if (item.kind === "intervals") {
+          const activePhase = itemPhases.find((phase) => phase.phaseIndex === phaseIndex);
+          const workPhase = itemPhases.find((phase) => phase.kind === "work");
+          const recoveryPhase = itemPhases.find((phase) => phase.kind === "recovery");
+
+          return (
+            <div
+              aria-current={isCurrent ? "step" : undefined}
+              aria-label={`HIIT intervals${isComplete ? ", complete" : isCurrent ? `, round ${activePhase?.index || 1} of ${item.roundCount}, ${activePhase?.label || "active"}` : `, ${item.roundCount} rounds`}`}
+              className="cardio-phase-ribbon__item cardio-phase-ribbon__item--intervals"
+              data-active={isActive ? "true" : "false"}
+              data-complete={isComplete ? "true" : "false"}
+              key="intervals"
+              role="listitem"
+              style={{ "--phase-color": workPhase?.color || recoveryPhase?.color }}
+              title={`HIIT intervals · ${item.roundCount} rounds`}
+            >
+              <span className="cardio-phase-ribbon__interval-icons" aria-hidden="true">
+                {workPhase && (
+                  <span
+                    className="cardio-phase-ribbon__icon"
+                    data-current={isCurrent && activePhase?.kind === "work" ? "true" : "false"}
+                    style={{ "--phase-color": workPhase.color }}
+                  >
+                    {isComplete ? <Check size={16} strokeWidth={3} /> : <Zap size={16} />}
+                  </span>
+                )}
+                {recoveryPhase && (
+                  <span
+                    className="cardio-phase-ribbon__icon"
+                    data-current={isCurrent && activePhase?.kind === "recovery" ? "true" : "false"}
+                    style={{ "--phase-color": recoveryPhase.color }}
+                  >
+                    {isComplete ? <Check size={16} strokeWidth={3} /> : <RefreshCw size={16} />}
+                  </span>
+                )}
+              </span>
+              <span className="cardio-phase-ribbon__label">Intervals</span>
+              <span className="cardio-phase-ribbon__detail">
+                {isCurrent ? `${activePhase?.index || 1} / ${item.roundCount}` : `${item.roundCount} rounds`}
+              </span>
+            </div>
+          );
+        }
+
+        const phase = item.phase;
+        const Icon = getCardioPhaseIcon(phase.kind);
+
+        return (
+          <div
+            aria-current={isCurrent ? "step" : undefined}
+            aria-label={`${phase.label}${isComplete ? ", complete" : isCurrent ? ", current phase" : ""}`}
+            className="cardio-phase-ribbon__item"
+            data-active={isActive ? "true" : "false"}
+            data-complete={isComplete ? "true" : "false"}
+            key={`${phase.kind}-${phase.phaseIndex}`}
+            role="listitem"
+            style={{ "--phase-color": phase.color }}
+            title={phase.label}
+          >
+            <span className="cardio-phase-ribbon__icon" aria-hidden="true">
+              {isComplete ? <Check size={17} strokeWidth={3} /> : <Icon size={17} />}
+            </span>
+            <span className="cardio-phase-ribbon__label">{phase.label}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 function formatHeartRateTimestamp(value, includeDate = false) {
@@ -479,7 +610,6 @@ function ExternalHeartRateExperiment() {
 }
 
 function ExternalHeartRateSessionDisplay({
-  coolDown,
   onSample,
   phases,
   startedAt,
@@ -651,7 +781,6 @@ function ExternalHeartRateSessionDisplay({
       )}
       {samples.length > 0 && (
         <WorkoutHeartRateTimeline
-          coolDown={coolDown}
           endAt={timelineEndAt}
           live
           phases={phases}
@@ -922,6 +1051,7 @@ const PHASE_COLOR_OPTIONS = [
   { label: "Green", value: "#2f8a6a" },
   { label: "Blue", value: "#3f5f9b" },
   { label: "Purple", value: "#7c5aa6" },
+  { label: "Gray", value: "#7b8794" },
 ];
 
 function formatTreadmillPickerValue(value) {
@@ -991,6 +1121,7 @@ function getPrescriptionFormValues(template) {
   const recovery = prescription.recovery || {};
   const warmup = prescription.warmup || {};
   const cooldown = prescription.cooldown || {};
+  const rest = prescription.rest || {};
 
   return {
     plannedDistanceMiles: metersToMiles(prescription.plannedDistanceMeters),
@@ -1004,6 +1135,17 @@ function getPrescriptionFormValues(template) {
     cooldownResistance: cooldown.resistance ?? "",
     cooldownSpeedMph: formatTreadmillPickerValue(
       metersPerSecondToMph(cooldown.speedMetersPerSecond)
+    ),
+    restDurationSeconds:
+      rest.durationSeconds ?? prescription.restDurationSeconds ?? "",
+    restLabel: rest.label ?? "",
+    restColor: rest.color ?? CARDIO_PHASE_DEFAULT_COLORS.rest,
+    restGradePercent: formatTreadmillPickerValue(rest.gradePercent),
+    restCadenceRpm: rest.cadenceRpm ?? "",
+    restPowerWatts: rest.powerWatts ?? "",
+    restResistance: rest.resistance ?? "",
+    restSpeedMph: formatTreadmillPickerValue(
+      metersPerSecondToMph(rest.speedMetersPerSecond)
     ),
     recoveryDurationSeconds:
       recovery.durationSeconds ?? prescription.recoveryDurationSeconds ?? "",
@@ -1051,6 +1193,15 @@ function getPrescriptionFormValues(template) {
   };
 }
 
+function getCardioEditorSnapshot({ exerciseId, format, name, values }) {
+  return JSON.stringify({
+    exerciseId: String(exerciseId || ""),
+    format: String(format || ""),
+    name: String(name || ""),
+    values,
+  });
+}
+
 function getExerciseTargetMode(exercise) {
   const name = String(exercise?.name || "").toLowerCase();
   if (name.includes("treadmill")) return "treadmill";
@@ -1067,7 +1218,7 @@ function getWatchWorkoutActivity(exercise) {
 }
 
 function getPhaseInstructionSuggestions(phase) {
-  if (phase === "warmup" || phase === "cooldown") {
+  if (phase === "warmup" || phase === "cooldown" || phase === "rest") {
     return ["Easy", "Easy walk", "Easy jog", "Easy ride"];
   }
 
@@ -1080,6 +1231,7 @@ function getPhaseTitle(phase) {
   return {
     cooldown: "Cool-down",
     recovery: "Recovery",
+    rest: "Rest",
     warmup: "Warm-up",
     work: "Working interval",
   }[phase];
@@ -1088,6 +1240,7 @@ function getPhaseTitle(phase) {
 function PhaseEditor({ mode, onChange, phase, values }) {
   const suggestionId = `cardio-${phase}-instructions`;
   const fieldPrefix = phase;
+  const isRestPhase = phase === "rest";
   const [isColorPickerOpen, setIsColorPickerOpen] = useState(false);
   const phaseColor = values[`${fieldPrefix}Color`] || CARDIO_PHASE_DEFAULT_COLORS[phase];
   const targetFields =
@@ -1145,21 +1298,23 @@ function PhaseEditor({ mode, onChange, phase, values }) {
           onChange={(value) => onChange(`${fieldPrefix}DurationSeconds`, value)}
           value={values[`${fieldPrefix}DurationSeconds`]}
         />
-        <Field label="Instruction (optional)">
-          <input
-            list={suggestionId}
-            onChange={(event) => onChange(`${fieldPrefix}Label`, event.target.value)}
-            placeholder={phase === "work" ? "e.g. Sprint" : "e.g. Easy walk"}
-            value={values[`${fieldPrefix}Label`]}
-          />
-          <datalist id={suggestionId}>
-            {getPhaseInstructionSuggestions(phase).map((suggestion) => (
-              <option key={suggestion} value={suggestion} />
-            ))}
-          </datalist>
-        </Field>
+        {!isRestPhase && (
+          <Field label="Instruction (optional)">
+            <input
+              list={suggestionId}
+              onChange={(event) => onChange(`${fieldPrefix}Label`, event.target.value)}
+              placeholder={phase === "work" ? "e.g. Sprint" : "e.g. Easy walk"}
+              value={values[`${fieldPrefix}Label`]}
+            />
+            <datalist id={suggestionId}>
+              {getPhaseInstructionSuggestions(phase).map((suggestion) => (
+                <option key={suggestion} value={suggestion} />
+              ))}
+            </datalist>
+          </Field>
+        )}
       </div>
-      {mode === "treadmill" && (
+      {!isRestPhase && mode === "treadmill" && (
         <div className="cardio-phase-card__targets">
           <TreadmillPicker
             label="Speed"
@@ -1177,7 +1332,7 @@ function PhaseEditor({ mode, onChange, phase, values }) {
           />
         </div>
       )}
-      {targetFields.length > 0 && (
+      {!isRestPhase && targetFields.length > 0 && (
         <div className="cardio-phase-card__targets">
           {targetFields.map(([label, key, step]) => (
             <CompactField key={key} label={label}>
@@ -1199,7 +1354,10 @@ function PhaseEditor({ mode, onChange, phase, values }) {
 
 function WorkoutMetricPlot({ color, formatValue, label, metric, onExpand, phases, totalDuration }) {
   const values = phases.map((phase) => Number(phase.target?.[metric]));
-  const targetValues = values.filter(Number.isFinite);
+  const targetValues = phases.flatMap((phase, index) => {
+    if (Number.isFinite(values[index])) return [values[index]];
+    return phase.kind === "rest" ? [0] : [];
+  });
   if (targetValues.length === 0) return null;
 
   const width = 640;
@@ -1228,9 +1386,10 @@ function WorkoutMetricPlot({ color, formatValue, label, metric, onExpand, phases
     elapsed += phase.durationSeconds;
     const end = xForElapsed(elapsed);
     const isSet = Number.isFinite(values[index]);
+    const isRest = phase.kind === "rest";
     const value = isSet ? values[index] : 0;
     const y = yForValue(value);
-    return { end, isSet, phaseColor: phase.color, start, y };
+    return { end, isRest, isSet, phaseColor: phase.color, start, y };
   });
   let hasPreviousValue = false;
   const path = segments.map(({ end, isSet, start, y }) => {
@@ -1251,16 +1410,28 @@ function WorkoutMetricPlot({ color, formatValue, label, metric, onExpand, phases
           const y = chartBottom - fraction * (chartBottom - chartTop);
           return <line key={fraction} stroke="var(--border)" x1={chartLeft} x2={width} y1={y} y2={y} />;
         })}
-        {segments.map(({ end, isSet, phaseColor, start, y }, index) => (
-          <rect
-            fill={isSet ? phaseColor : "var(--surface-muted)"}
-            fillOpacity={isSet ? "0.34" : "1"}
-            height={chartBottom - y}
-            key={index}
-            width={Math.max(1, end - start - 2)}
-            x={start + 1}
-            y={y}
-          />
+        {segments.map(({ end, isRest, isSet, phaseColor, start, y }, index) => (
+          <g key={index}>
+            <rect
+              fill={isSet ? phaseColor : isRest ? phaseColor : "var(--surface-muted)"}
+              fillOpacity={isSet ? "0.34" : isRest ? "0.12" : "1"}
+              height={chartBottom - y}
+              width={Math.max(1, end - start - 2)}
+              x={start + 1}
+              y={y}
+            />
+            {isRest && (
+              <line
+                stroke={phaseColor}
+                strokeLinecap="round"
+                strokeWidth="5"
+                x1={start + 3}
+                x2={Math.max(start + 3, end - 3)}
+                y1={chartBottom}
+                y2={chartBottom}
+              />
+            )}
+          </g>
         ))}
         <path d={path} fill="none" stroke={color} strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" />
         {axisLabels.map(({ valueLabel, y }) => (
@@ -1422,6 +1593,15 @@ export function CardioWorkoutEditor({
   const [name, setName] = useState(template?.name || "");
   const [values, setValues] = useState(() => getPrescriptionFormValues(template));
   const [error, setError] = useState("");
+  const [confirmDiscardChanges, setConfirmDiscardChanges] = useState(false);
+  const [initialEditorSnapshot] = useState(() =>
+    getCardioEditorSnapshot({
+      exerciseId: template?.exercise?.exerciseId ?? cardioExercises[0]?.id ?? "",
+      format: template?.format || CARDIO_WORKOUT_FORMATS.steady,
+      name: template?.name || "",
+      values: getPrescriptionFormValues(template),
+    })
+  );
   const selectedExercise = cardioExercises.find(
     (exercise) => String(exercise.id) === String(exerciseId)
   );
@@ -1430,6 +1610,9 @@ export function CardioWorkoutEditor({
     () => normalizeCardioPrescription({ format, values }),
     [format, values]
   );
+  const hasUnsavedChanges =
+    getCardioEditorSnapshot({ exerciseId, format, name, values }) !==
+    initialEditorSnapshot;
 
   const updateValue = (key, value) => {
     setValues((current) => ({ ...current, [key]: value }));
@@ -1452,6 +1635,16 @@ export function CardioWorkoutEditor({
     });
   }
 
+  function requestCancel() {
+    if (!hasUnsavedChanges) {
+      onCancel();
+      return;
+    }
+
+    void triggerNativeWarningHaptic();
+    setConfirmDiscardChanges(true);
+  }
+
   if (cardioExercises.length === 0) {
     return (
       <section style={{ padding: "20px" }}>
@@ -1469,11 +1662,11 @@ export function CardioWorkoutEditor({
     <section style={{ display: "grid", gap: "16px", padding: "20px" }}>
       <div>
         <button
-          onClick={onCancel}
+          onClick={requestCancel}
           style={{ alignItems: "center", display: "inline-flex", gap: "5px" }}
           type="button"
         >
-          <ChevronLeft size={17} /> Back to Plans
+          <ChevronLeft size={17} /> Cancel
         </button>
         <h1 style={{ marginBottom: "5px" }}>
           {template ? "Edit cardio workout" : "New cardio workout"}
@@ -1559,17 +1752,7 @@ export function CardioWorkoutEditor({
           <PhaseEditor mode={targetMode} onChange={updateValue} phase="work" values={values} />
         )}
         <PhaseEditor mode={targetMode} onChange={updateValue} phase="cooldown" values={values} />
-
-        <CompactField label="Reference distance (miles, optional)">
-          <input
-            inputMode="decimal"
-            min="0"
-            onChange={(event) => updateValue("plannedDistanceMiles", event.target.value)}
-            step="any"
-            type="number"
-            value={values.plannedDistanceMiles}
-          />
-        </CompactField>
+        <PhaseEditor mode={targetMode} onChange={updateValue} phase="rest" values={values} />
       </div>
 
       <div className="app-section-card cardio-preview" style={{ display: "grid", gap: "10px" }}>
@@ -1583,6 +1766,41 @@ export function CardioWorkoutEditor({
       <button className="app-primary-action" onClick={handleSave} type="button">
         <Save size={17} /> Save cardio workout
       </button>
+
+      {confirmDiscardChanges && (
+        <div
+          aria-label="Discard cardio workout changes"
+          aria-modal="true"
+          className="template-view__discard-backdrop"
+          onClick={() => setConfirmDiscardChanges(false)}
+          role="dialog"
+        >
+          <div
+            className="template-view__discard-dialog"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <strong>Discard cardio workout changes?</strong>
+            <span>
+              Changes made since opening this editor will be lost.
+            </span>
+            <div className="template-view__discard-actions">
+              <button
+                onClick={() => setConfirmDiscardChanges(false)}
+                type="button"
+              >
+                Keep Editing
+              </button>
+              <button
+                className="template-view__discard-confirm"
+                onClick={onCancel}
+                type="button"
+              >
+                Discard Changes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -1672,7 +1890,6 @@ function CardioWorkoutSession({
   const [elapsedBeforeRunSeconds, setElapsedBeforeRunSeconds] = useState(0);
   const [timerNow, setTimerNow] = useState(() => new Date(initialStartedAtRef.current).getTime());
   const [isSaving, setIsSaving] = useState(false);
-  const [coolDown, setCoolDown] = useState(null);
   const [keepScreenAwake, setKeepScreenAwake] = useState(true);
   const [workoutControlsOpen, setWorkoutControlsOpen] = useState(false);
   const [completionDetailsOpen, setCompletionDetailsOpen] = useState(false);
@@ -1736,6 +1953,10 @@ function CardioWorkoutSession({
   const elapsedTimerSeconds = getElapsedTimerSeconds(timerNow);
   const isStarted = timerStatus !== "idle";
   const targetMode = getExerciseTargetMode(template.exercise);
+  const workoutPhases = useMemo(
+    () => getCardioWorkoutPhases(template.prescription),
+    [template.prescription]
+  );
   const intervalTimerState = useMemo(
     () => getCardioIntervalTimerState(template.prescription, elapsedTimerSeconds),
     [elapsedTimerSeconds, template.prescription]
@@ -1755,15 +1976,9 @@ function CardioWorkoutSession({
         : "No phase timings";
   const intervalTimerColor = intervalPhase?.color || "var(--text-muted)";
   const currentActivity = formatCurrentCardioActivity(intervalPhase, targetMode);
-  const coolDownElapsedSeconds = coolDown?.startedAt
-    ? Math.max(
-        0,
-        Math.floor(
-          ((coolDown.endedAt ? new Date(coolDown.endedAt).getTime() : timerNow) -
-            new Date(coolDown.startedAt).getTime()) / 1000
-        )
-      )
-    : 0;
+  const prescribedDuration = formatCardioDuration(
+    calculateCardioWorkoutDuration(template.prescription)
+  );
   const liveHeartRateEndAt = new Date(
     new Date(startedAt).getTime() + elapsedTimerSeconds * 1000
   ).toISOString();
@@ -1873,7 +2088,7 @@ function CardioWorkoutSession({
     timerStatus,
   ]);
 
-  const pauseOrStopTimer = (nextStatus) => {
+  const pauseOrStopTimer = (nextStatus, { openCompletionDetails = false } = {}) => {
     const now = Date.now();
     setElapsedBeforeRunSeconds(getElapsedTimerSeconds(now));
     setTimerNow(now);
@@ -1881,16 +2096,45 @@ function CardioWorkoutSession({
     if (nextStatus === "stopped") {
       const stoppedAt = new Date(now).toISOString();
       setTimerStoppedAt(stoppedAt);
-      setCoolDown((current) => (
-        current && !current.endedAt ? { ...current, endedAt: stoppedAt } : current
-      ));
       if (canUseNativeAppleHealth()) {
         void stopWatchWorkout().catch(() => {
           // The phone timer remains usable when the paired Watch is unavailable.
         });
       }
+      if (openCompletionDetails) setCompletionDetailsOpen(true);
     }
     setTimerStatus(nextStatus);
+  };
+
+  const advanceToNextPhase = () => {
+    if (!intervalPhase || intervalTimerState.completed) {
+      pauseOrStopTimer("stopped", { openCompletionDetails: true });
+      return;
+    }
+
+    const now = Date.now();
+    const nextElapsedSeconds = intervalTimerState.phaseEndSeconds;
+    const isFinalPhase = intervalTimerState.phaseIndex === workoutPhases.length - 1;
+
+    setElapsedBeforeRunSeconds(nextElapsedSeconds);
+    setTimerNow(now);
+    setTimerStoppedAt(null);
+
+    if (isFinalPhase) {
+      setTimerStartedAt(null);
+      setTimerStoppedAt(new Date(now).toISOString());
+      setTimerStatus("stopped");
+      setCompletionDetailsOpen(true);
+      if (canUseNativeAppleHealth()) {
+        void stopWatchWorkout().catch(() => {
+          // The phone timer remains usable when the paired Watch is unavailable.
+        });
+      }
+      return;
+    }
+
+    setTimerStartedAt(new Date(now).toISOString());
+    setTimerStatus("running");
   };
 
   const resumeTimer = () => {
@@ -1907,19 +2151,10 @@ function CardioWorkoutSession({
     setTimerNow(now.getTime());
     setTimerStartedAt(now.toISOString());
     setTimerStoppedAt(null);
-    setCoolDown(null);
     setCompletionDetailsOpen(false);
     setConfirmComplete(false);
     externalHeartRateSamplesRef.current = [];
     setTimerStatus("running");
-  };
-
-  const startCoolDown = () => {
-    const now = new Date();
-    setCoolDown({
-      startedAt: now.toISOString(),
-      workoutTimerDurationSeconds: getElapsedTimerSeconds(now.getTime()),
-    });
   };
 
   const endWorkoutWithoutSaving = () => {
@@ -1950,7 +2185,7 @@ function CardioWorkoutSession({
 
     if (heartRateSamples.length === 0 && canUseNativeAppleHealth() && startedAt) {
       try {
-        const heartRateEndAt = coolDown?.endedAt || timerStoppedAt || new Date().toISOString();
+        const heartRateEndAt = timerStoppedAt || new Date().toISOString();
         const result = await getHeartRateSamples({
           endDate: heartRateEndAt,
           startDate: startedAt,
@@ -1969,33 +2204,126 @@ function CardioWorkoutSession({
       startedAt,
       hasManualDurationOverride
         ? null
-        : coolDown?.workoutTimerDurationSeconds ?? getElapsedTimerSeconds(),
+        : getElapsedTimerSeconds(),
       heartRateSamples,
       {
-        coolDown,
-        heartRateEndAt: coolDown?.endedAt || timerStoppedAt || null,
+        heartRateEndAt: timerStoppedAt || null,
       }
     ));
   };
 
   return (
     <section className="cardio-workout-detail">
-      <AppPageHeader
-        action={
+      <header
+        style={{
+          background: "var(--surface)",
+          borderBottom: "1px solid var(--border)",
+          margin: "-20px -20px 0",
+          padding: "20px",
+          position: "sticky",
+          top: 0,
+          zIndex: 10,
+        }}
+      >
+        <div
+          style={{
+            alignItems: "center",
+            display: "grid",
+            gap: "6px",
+            gridTemplateColumns: "32px minmax(0, 1fr) 44px",
+            justifyItems: "center",
+            marginInline: "-8px",
+          }}
+        >
+          <span />
           <button
-            aria-label="Open workout controls"
-            className="app-secondary-action cardio-workout-detail__edit-action"
+            aria-label={`Open workout controls: ${template.name}`}
             onClick={() => setWorkoutControlsOpen(true)}
+            style={{
+              alignItems: "center",
+              background: timerStatus === "paused" ? "var(--text-h)" : "transparent",
+              border: timerStatus === "paused" ? "1px solid var(--text-h)" : "none",
+              borderRadius: timerStatus === "paused" ? "999px" : 0,
+              color: timerStatus === "paused" ? "var(--surface-raised)" : "var(--text-h)",
+              display: "inline-flex",
+              fontSize: timerStatus === "paused" ? "clamp(15px, 4.6vw, 18px)" : "20px",
+              fontWeight: timerStatus === "paused" ? 900 : "bold",
+              gap: "6px",
+              justifyContent: "center",
+              lineHeight: 1.15,
+              maxWidth: "100%",
+              minWidth: 0,
+              overflow: "hidden",
+              padding: timerStatus === "paused" ? "5px 10px" : "0 6px",
+              textAlign: "center",
+              textOverflow: "ellipsis",
+              transition: "background 160ms ease, border-color 160ms ease, color 160ms ease",
+              whiteSpace: "nowrap",
+              width: "100%",
+            }}
+            title={template.name}
             type="button"
           >
-            <SlidersHorizontal size={16} /> Workout controls
+            {timerStatus === "paused" && <Pause aria-hidden="true" size={16} />}
+            <span
+              style={{
+                display: "block",
+                flex: "1 1 0",
+                maxWidth: "100%",
+                minWidth: 0,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {template.name}
+            </span>
           </button>
-        }
-        subtitle={`${template.exercise.name}${template.exercise.equipment ? ` · ${template.exercise.equipment}` : ""} · ${getCardioWorkoutFormatLabel(template.format)}`}
-        title={template.name}
-      />
+          <button
+            aria-label={`Open workout controls: ${template.name}`}
+            onClick={() => setWorkoutControlsOpen(true)}
+            title="Workout controls"
+            type="button"
+            style={{
+              alignItems: "center",
+              background: "var(--surface-raised)",
+              border: "1px solid var(--border)",
+              borderRadius: "999px",
+              color: "var(--text)",
+              display: "inline-flex",
+              height: "44px",
+              justifyContent: "center",
+              padding: 0,
+              width: "44px",
+            }}
+          >
+            <SlidersHorizontal size={21} />
+          </button>
+        </div>
+        <div
+          style={{
+            color: "var(--text-muted)",
+            fontSize: "12px",
+            marginTop: "6px",
+            textAlign: "center",
+          }}
+        >
+          {[
+            template.exercise.name,
+            getCardioWorkoutFormatLabel(template.format),
+            prescribedDuration ? `${prescribedDuration} prescribed` : null,
+          ].filter(Boolean).join(" · ")}
+        </div>
+      </header>
 
       <>
+          <CardioPhaseRibbon
+            completed={intervalTimerState.completed}
+            phaseIndex={intervalTimerState.phaseIndex}
+            phases={workoutPhases}
+            timerStatus={timerStatus}
+            workoutFormat={template.format}
+          />
           <div className="app-section-card cardio-workout-timer" aria-live="polite">
             <div className="cardio-workout-timer__displays">
               <div className="cardio-workout-timer__display">
@@ -2025,32 +2353,23 @@ function CardioWorkoutSession({
               <span>Current activity</span>
               <strong>{currentActivity}</strong>
             </div>
-            {intervalTimerState.completed && timerStatus === "running" && (
-              <div className="cardio-workout-timer__activity" style={{ "--interval-phase-color": "#3f5f7d" }}>
-                <span>{coolDown ? "Cool down" : "Prescription complete"}</span>
-                <strong>
-                  {coolDown
-                    ? `${formatWorkoutTimer(coolDownElapsedSeconds)} · heart rate only`
-                    : "Optional heart-rate cool down"}
-                </strong>
-              </div>
-            )}
             <div className="cardio-workout-timer__controls">
               {timerStatus === "running" && (
                 <>
-                  {!coolDown && (
-                    <button className="app-secondary-action" onClick={() => pauseOrStopTimer("paused")} type="button">
-                      <Pause size={16} /> Pause
-                    </button>
-                  )}
-                  <button className="app-secondary-action" onClick={() => pauseOrStopTimer("stopped")} type="button">
-                    <Square size={15} /> {coolDown ? "End cool down" : "Stop"}
+                  <button className="app-secondary-action" onClick={() => pauseOrStopTimer("paused")} type="button">
+                    <Pause size={16} /> Pause
                   </button>
-                  {intervalTimerState.completed && !coolDown && (
-                    <button className="app-primary-action" onClick={startCoolDown} type="button">
-                      <Play size={16} /> Start cool down
-                    </button>
-                  )}
+                  <button className="app-secondary-action" onClick={() => pauseOrStopTimer("stopped")} type="button">
+                    <Square size={15} /> Stop
+                  </button>
+                  <button
+                    className="app-secondary-action"
+                    disabled={!intervalPhase && !intervalTimerState.completed}
+                    onClick={advanceToNextPhase}
+                    type="button"
+                  >
+                    <SkipForward size={16} /> Next
+                  </button>
                 </>
               )}
               {timerStatus === "paused" && (
@@ -2072,7 +2391,6 @@ function CardioWorkoutSession({
           </div>
           {canUseNativeExternalHeartRate() && (
             <ExternalHeartRateSessionDisplay
-              coolDown={coolDown}
               onSample={recordExternalHeartRateSample}
               phases={getCardioWorkoutPhases(template.prescription)}
               startedAt={startedAt}
@@ -2153,6 +2471,7 @@ function CardioWorkoutSession({
           }}
         >
           <div
+            className="cardio-workout-actions-sheet"
             onClick={(event) => event.stopPropagation()}
             style={{
               background: "var(--surface-raised)",
@@ -2166,15 +2485,29 @@ function CardioWorkoutSession({
               margin: "0 auto",
               maxWidth: "520px",
               maxHeight: "calc(100dvh - 12px)",
+              minWidth: 0,
+              overflowX: "hidden",
               overflowY: "auto",
               padding: "16px 16px calc(16px + env(safe-area-inset-bottom))",
               position: "absolute",
               right: "env(safe-area-inset-right)",
+              width: "auto",
             }}
           >
-            <div style={{ alignItems: "center", display: "flex", gap: "12px", justifyContent: "space-between" }}>
-              <div>
-                <h2 style={{ fontSize: "18px", margin: 0 }}>{template.name}</h2>
+            <div style={{ alignItems: "center", display: "flex", gap: "12px", justifyContent: "space-between", minWidth: 0 }}>
+              <div style={{ flex: "1 1 0", minWidth: 0, overflow: "hidden", width: 0 }}>
+                <h2
+                  style={{
+                    fontSize: "18px",
+                    lineHeight: 1.15,
+                    margin: 0,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {template.name}
+                </h2>
                 <div style={{ color: "var(--text-muted)", fontSize: "12px", marginTop: "3px" }}>
                   Workout controls
                 </div>
@@ -2182,7 +2515,21 @@ function CardioWorkoutSession({
               <button
                 aria-label="Close workout controls"
                 onClick={() => setWorkoutControlsOpen(false)}
-                style={{ minHeight: "36px", minWidth: "36px", padding: "6px" }}
+                title="Close workout controls"
+                style={{
+                  alignItems: "center",
+                  background: "var(--surface-raised)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "999px",
+                  color: "var(--text)",
+                  display: "inline-flex",
+                  flex: "0 0 36px",
+                  height: "36px",
+                  justifyContent: "center",
+                  lineHeight: 1,
+                  padding: 0,
+                  width: "36px",
+                }}
                 type="button"
               >
                 <X size={18} />
