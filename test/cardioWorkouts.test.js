@@ -311,6 +311,31 @@ test("stores normalized heart-rate samples and a summary with a cardio log", () 
   assert.equal(log.results.heartRate.averageBeatsPerMinute, 131.4);
 });
 
+test("retains an external monitor name with saved heart-rate samples", () => {
+  const log = createCardioWorkoutLog(
+    { exercise: { name: "Bike" }, format: "steady", id: "bike", name: "Bike" },
+    {},
+    "",
+    "2026-11-25T10:00:00.000Z",
+    60,
+    [
+      {
+        beatsPerMinute: 128,
+        sampledAt: "2026-11-25T10:00:10.000Z",
+        sourceName: "COROS HEART RATE A8226C",
+      },
+    ]
+  );
+
+  assert.deepEqual(log.results.heartRate.samples, [
+    {
+      beatsPerMinute: 128,
+      sampledAt: "2026-11-25T10:00:10.000Z",
+      sourceName: "COROS HEART RATE A8226C",
+    },
+  ]);
+});
+
 test("keeps optional cool-down heart rate separate from workout heart rate", () => {
   const samples = [
     { beatsPerMinute: 150, sampledAt: "2026-11-25T10:00:00.000Z" },

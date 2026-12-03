@@ -21,6 +21,22 @@ export async function connectExternalHeartRateMonitor(deviceId) {
   return ExternalHeartRate.connect({ deviceId });
 }
 
+export async function connectSavedExternalHeartRateMonitor() {
+  if (!canUseNativeExternalHeartRate()) {
+    return { connected: false };
+  }
+
+  return ExternalHeartRate.connectSaved();
+}
+
+export async function getSavedExternalHeartRateMonitor() {
+  if (!canUseNativeExternalHeartRate()) {
+    return { configured: false };
+  }
+
+  return ExternalHeartRate.getSavedMonitor();
+}
+
 export async function disconnectExternalHeartRateMonitor() {
   if (!canUseNativeExternalHeartRate()) return { disconnected: true };
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, ArrowLeft, Check, ChevronLeft, Download, HeartPulse, Pause, Pencil, Play, RefreshCw, RotateCcw, Save, SlidersHorizontal, Square, Trash2, X } from "lucide-react";
 import { AppPageHeader, AppSectionCard, AppSectionHeading } from "./ui/AppSurface";
@@ -44,7 +44,9 @@ import {
   addExternalHeartRateListener,
   canUseNativeExternalHeartRate,
   connectExternalHeartRateMonitor,
+  connectSavedExternalHeartRateMonitor,
   disconnectExternalHeartRateMonitor,
+  getSavedExternalHeartRateMonitor,
   scanForExternalHeartRateMonitors,
 } from "../native/externalHeartRate";
 
@@ -160,6 +162,32 @@ function formatCoolDownHeartRateSummary(heartRate) {
   if (Number.isFinite(duration)) parts.push(formatWorkoutTimer(duration));
 
   return parts.join(" · ");
+}
+
+const EXTERNAL_HEART_RATE_CONNECT_TIMEOUT_MS = 7000;
+
+async function waitForExternalHeartRateConnection(connectionPromise) {
+  let timeoutId;
+  try {
+    return await Promise.race([
+      connectionPromise,
+      new Promise((_, reject) => {
+        timeoutId = window.setTimeout(() => {
+          reject(new Error("The saved monitor did not respond in time."));
+        }, EXTERNAL_HEART_RATE_CONNECT_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
+function findSavedHeartRateMonitor(devices, savedMonitor) {
+  const savedName = String(savedMonitor?.name || "").trim().toLocaleLowerCase();
+  return devices.find((device) => device.deviceId === savedMonitor?.deviceId) ||
+    devices.find((device) => (
+      savedName && String(device?.name || "").trim().toLocaleLowerCase() === savedName
+    ));
 }
 
 function AppleHealthHeartRateExperiment() {
@@ -450,17 +478,207 @@ function ExternalHeartRateExperiment() {
   );
 }
 
-function WorkoutHeartRateTimeline({ coolDown = null, endAt, phases, samples, startedAt }) {
+function ExternalHeartRateSessionDisplay({
+  coolDown,
+  onSample,
+  phases,
+  startedAt,
+  timelineEndAt,
+}) {
+  const [configuredMonitor, setConfiguredMonitor] = useState(null);
+  const [connectionState, setConnectionState] = useState("checking");
+  const [latestSample, setLatestSample] = useState(null);
+  const [samples, setSamples] = useState([]);
+  const [message, setMessage] = useState("");
+  const connectionAttemptRef = useRef(false);
+
+  useEffect(() => {
+    setLatestSample(null);
+    setSamples([]);
+  }, [startedAt]);
+
+  const connectConfiguredMonitor = useCallback(async (savedMonitor, { forceReconnect = false } = {}) => {
+    connectionAttemptRef.current = true;
+    setConnectionState("connecting");
+    setMessage("");
+
+    try {
+      if (forceReconnect) {
+        await disconnectExternalHeartRateMonitor();
+      }
+
+      let result;
+      try {
+        result = await waitForExternalHeartRateConnection(
+          connectSavedExternalHeartRateMonitor()
+        );
+      } catch {
+        // A remembered Core Bluetooth peripheral can become stale. Re-scan for
+        // the advertised heart-rate service before declaring the monitor gone.
+        await disconnectExternalHeartRateMonitor();
+        setConnectionState("discovering");
+        setMessage("Searching nearby for the saved heart-rate monitor…");
+        const devices = await scanForExternalHeartRateMonitors();
+        const discoveredMonitor = findSavedHeartRateMonitor(devices, savedMonitor);
+        if (!discoveredMonitor) {
+          throw new Error(
+            `Could not find ${savedMonitor.name}. Wear it so its green lights are active, then try reconnecting.`
+          );
+        }
+        setConnectionState("connecting");
+        result = await connectExternalHeartRateMonitor(discoveredMonitor.deviceId);
+      }
+
+      setConfiguredMonitor((current) => ({
+        ...current,
+        deviceId: result.deviceId || current?.deviceId,
+        name: result.name || current?.name,
+      }));
+      setConnectionState("connected");
+      return result;
+    } catch (error) {
+      setConnectionState("unavailable");
+      setMessage(error?.message || "Unable to connect to the saved external heart-rate monitor.");
+      return null;
+    } finally {
+      connectionAttemptRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    let heartRateListener;
+    let connectionListener;
+
+    async function connectSavedMonitor() {
+      let savedMonitor;
+      try {
+        savedMonitor = await getSavedExternalHeartRateMonitor();
+      } catch {
+        // This panel is optional. If Bluetooth is unavailable before a session
+        // begins, leave the existing Apple Watch workflow unaffected.
+        return;
+      }
+      if (cancelled || !savedMonitor.configured) return;
+
+      setConfiguredMonitor(savedMonitor);
+      setConnectionState("connecting");
+
+      [heartRateListener, connectionListener] = await Promise.all([
+        addExternalHeartRateListener((sample) => {
+          if (!cancelled) {
+            const recordedSample = onSample?.(sample);
+            if (!recordedSample) return;
+
+            setLatestSample(recordedSample);
+            setSamples((current) => [...current, recordedSample]);
+            setConnectionState("connected");
+          }
+        }),
+        addExternalHeartRateConnectionListener((state) => {
+          if (cancelled || state.connected || connectionAttemptRef.current) return;
+          setConnectionState("unavailable");
+          setMessage(state.message || "External heart-rate monitor disconnected.");
+        }),
+      ]);
+
+      if (cancelled) {
+        void heartRateListener.remove();
+        void connectionListener.remove();
+        return;
+      }
+
+      await connectConfiguredMonitor(savedMonitor);
+    }
+
+    void connectSavedMonitor();
+
+    return () => {
+      cancelled = true;
+      void heartRateListener?.remove();
+      void connectionListener?.remove();
+      void disconnectExternalHeartRateMonitor();
+    };
+  }, [connectConfiguredMonitor, onSample]);
+
+  if (!configuredMonitor) return null;
+
+  const displayValue = latestSample?.beatsPerMinute != null
+    ? `${Math.round(latestSample.beatsPerMinute)} bpm`
+    : connectionState === "connected"
+      ? "Connected"
+      : connectionState === "connecting"
+        ? "Connecting…"
+      : connectionState === "discovering"
+        ? "Searching…"
+        : "Unavailable";
+
+  const reconnect = async () => {
+    setLatestSample(null);
+    await connectConfiguredMonitor(configuredMonitor, { forceReconnect: true });
+  };
+
+  return (
+    <div className="cardio-heart-rate-window" aria-live="polite">
+      <div className="cardio-heart-rate-window__title">
+        <HeartPulse aria-hidden="true" size={17} />
+        <strong>External heart rate</strong>
+      </div>
+      <div className="cardio-heart-rate-window__reading">
+        <strong>{displayValue}</strong>
+        <span>{configuredMonitor.name}</span>
+        {latestSample?.sampledAt && (
+          <small>Live reading {formatHeartRateTimestamp(latestSample.sampledAt)}</small>
+        )}
+        {samples.length > 0 && (
+          <small>
+            {samples.length} {samples.length === 1 ? "reading" : "readings"} captured for this workout
+          </small>
+        )}
+        <button
+          className="app-secondary-action"
+          disabled={connectionState === "connecting" || connectionState === "discovering"}
+          onClick={reconnect}
+          type="button"
+        >
+          <RefreshCw size={15} /> Reconnect monitor
+        </button>
+      </div>
+      {message && connectionState !== "connected" && (
+        <p className="cardio-heart-rate-window__status">
+          {message}
+        </p>
+      )}
+      {samples.length > 0 && (
+        <WorkoutHeartRateTimeline
+          coolDown={coolDown}
+          endAt={timelineEndAt}
+          live
+          phases={phases}
+          samples={samples}
+          startedAt={startedAt}
+        />
+      )}
+    </div>
+  );
+}
+
+function WorkoutHeartRateTimeline({ coolDown = null, endAt, live = false, phases, samples, startedAt }) {
   const startMilliseconds = Date.parse(startedAt);
   const endMilliseconds = Date.parse(endAt);
   if (!Number.isFinite(startMilliseconds) || !Number.isFinite(endMilliseconds)) return null;
 
   const durationSeconds = Math.max(1, Math.round((endMilliseconds - startMilliseconds) / 1000));
   const readings = samples
-    .map((sample) => ({
-      beatsPerMinute: Number(sample.beatsPerMinute),
-      elapsedSeconds: (Date.parse(sample.sampledAt) - startMilliseconds) / 1000,
-    }))
+    .map((sample) => {
+      const suppliedElapsedSeconds = Number(sample.elapsedSeconds);
+      return {
+        beatsPerMinute: Number(sample.beatsPerMinute),
+        elapsedSeconds: Number.isFinite(suppliedElapsedSeconds)
+          ? suppliedElapsedSeconds
+          : (Date.parse(sample.sampledAt) - startMilliseconds) / 1000,
+      };
+    })
     .filter((sample) => (
       Number.isFinite(sample.beatsPerMinute) &&
       Number.isFinite(sample.elapsedSeconds) &&
@@ -496,7 +714,7 @@ function WorkoutHeartRateTimeline({ coolDown = null, endAt, phases, samples, sta
   const coolDownStartSeconds =
     (Date.parse(coolDown?.startedAt || "") - startMilliseconds) / 1000;
   const coolDownEndSeconds =
-    (Date.parse(coolDown?.endedAt || "") - startMilliseconds) / 1000;
+    (Date.parse(coolDown?.endedAt || endAt || "") - startMilliseconds) / 1000;
   const hasCoolDownBand =
     Number.isFinite(coolDownStartSeconds) &&
     Number.isFinite(coolDownEndSeconds) &&
@@ -509,8 +727,12 @@ function WorkoutHeartRateTimeline({ coolDown = null, endAt, phases, samples, sta
   return (
     <div className="cardio-heart-rate-timeline">
       <div className="cardio-heart-rate-timeline__heading">
-        <strong>{hasCoolDownBand ? "Heart rate, intervals, and cool down" : "Heart rate and intervals"}</strong>
-        <span>{readings.length} readings · {formatWorkoutTimer(durationSeconds)} window</span>
+        <strong>
+          {live
+            ? hasCoolDownBand ? "Live heart rate, intervals, and cool down" : "Live heart rate and intervals"
+            : hasCoolDownBand ? "Heart rate, intervals, and cool down" : "Heart rate and intervals"}
+        </strong>
+        <span>{readings.length} readings · {formatWorkoutTimer(durationSeconds)} {live ? "elapsed" : "window"}</span>
       </div>
       <svg aria-label="Heart rate aligned with cardio workout phases" role="img" viewBox={`0 0 ${width} ${height}`}>
         {phaseSegments.map(({ endSeconds, phase, startSeconds }, index) => (
@@ -568,13 +790,13 @@ function WorkoutHeartRateTimeline({ coolDown = null, endAt, phases, samples, sta
         )}
       </div>
       <p>
-        Color bands are the prescription, aligned from the phone&apos;s Start Workout tap. The line uses the Apple Watch measurement times, not when the readings reached this iPhone.
+        Color bands are the prescription, aligned from the phone&apos;s Start Workout tap. The line uses the heart-rate measurement times.
       </p>
     </div>
   );
 }
 
-function WorkoutWindowHeartRateExperiment({ coolDown, endAt, prescription, startedAt, timerStatus }) {
+export function WorkoutWindowHeartRateExperiment({ coolDown, endAt, prescription, startedAt, timerStatus }) {
   const [refreshIndex, setRefreshIndex] = useState(0);
   const [heartRate, setHeartRate] = useState({ status: "idle", samples: [] });
 
@@ -1458,6 +1680,8 @@ function CardioWorkoutSession({
   const [confirmComplete, setConfirmComplete] = useState(false);
   const wakeLockRef = useRef(null);
   const intervalTimerPhaseRef = useRef(null);
+  const externalHeartRateSamplesRef = useRef([]);
+  const timerWindowRef = useRef(null);
   const [notes, setNotes] = useState("");
   const [results, setResults] = useState(() =>
     createCardioCompletionDefaults(template.prescription)
@@ -1467,6 +1691,38 @@ function CardioWorkoutSession({
     if (key === "durationMinutes") setHasManualDurationOverride(value !== "");
     setResults((current) => ({ ...current, [key]: value }));
   };
+  timerWindowRef.current = {
+    elapsedBeforeRunSeconds,
+    timerStartedAt,
+    timerStatus,
+  };
+  const recordExternalHeartRateSample = useCallback((sample) => {
+    const beatsPerMinute = Number(sample?.beatsPerMinute);
+    const sampledAt = Date.parse(sample?.sampledAt || "");
+    const timerWindow = timerWindowRef.current;
+    const timerRunStartedAt = Date.parse(timerWindow?.timerStartedAt || "");
+    if (
+      timerWindow?.timerStatus !== "running" ||
+      !Number.isFinite(beatsPerMinute) ||
+      beatsPerMinute <= 0 ||
+      !Number.isFinite(sampledAt) ||
+      !Number.isFinite(timerRunStartedAt)
+    ) {
+      return null;
+    }
+
+    const recordedSample = {
+      beatsPerMinute,
+      elapsedSeconds: timerWindow.elapsedBeforeRunSeconds + Math.max(
+        0,
+        (sampledAt - timerRunStartedAt) / 1000
+      ),
+      sampledAt: new Date(sampledAt).toISOString(),
+      ...(sample?.sourceName ? { sourceName: sample.sourceName } : {}),
+    };
+    externalHeartRateSamplesRef.current.push(recordedSample);
+    return recordedSample;
+  }, []);
   const getElapsedTimerSeconds = (now = Date.now()) => {
     if (timerStatus !== "running" || !timerStartedAt) {
       return elapsedBeforeRunSeconds;
@@ -1508,6 +1764,9 @@ function CardioWorkoutSession({
         )
       )
     : 0;
+  const liveHeartRateEndAt = new Date(
+    new Date(startedAt).getTime() + elapsedTimerSeconds * 1000
+  ).toISOString();
   useEffect(() => {
     if (timerStatus !== "running") return undefined;
 
@@ -1651,6 +1910,7 @@ function CardioWorkoutSession({
     setCoolDown(null);
     setCompletionDetailsOpen(false);
     setConfirmComplete(false);
+    externalHeartRateSamplesRef.current = [];
     setTimerStatus("running");
   };
 
@@ -1678,7 +1938,7 @@ function CardioWorkoutSession({
     if (isSaving) return;
 
     setIsSaving(true);
-    let heartRateSamples = [];
+    let heartRateSamples = [...externalHeartRateSamplesRef.current];
 
     if (canUseNativeAppleHealth()) {
       try {
@@ -1688,7 +1948,7 @@ function CardioWorkoutSession({
       }
     }
 
-    if (canUseNativeAppleHealth() && startedAt) {
+    if (heartRateSamples.length === 0 && canUseNativeAppleHealth() && startedAt) {
       try {
         const heartRateEndAt = coolDown?.endedAt || timerStoppedAt || new Date().toISOString();
         const result = await getHeartRateSamples({
@@ -1810,13 +2070,13 @@ function CardioWorkoutSession({
               )}
             </div>
           </div>
-          {canUseNativeAppleHealth() && (
-            <WorkoutWindowHeartRateExperiment
+          {canUseNativeExternalHeartRate() && (
+            <ExternalHeartRateSessionDisplay
               coolDown={coolDown}
-              endAt={coolDown?.endedAt || timerStoppedAt}
-              prescription={template.prescription}
+              onSample={recordExternalHeartRateSample}
+              phases={getCardioWorkoutPhases(template.prescription)}
               startedAt={startedAt}
-              timerStatus={timerStatus}
+              timelineEndAt={liveHeartRateEndAt}
             />
           )}
           {completionDetailsOpen && (
@@ -2115,6 +2375,9 @@ export function CompletedCardioWorkoutSheet({ onClose, workout, zIndex = 2200 })
     ...(Array.isArray(heartRate?.samples) ? heartRate.samples : []),
     ...(Array.isArray(coolDownHeartRate?.samples) ? coolDownHeartRate.samples : []),
   ].sort((left, right) => String(left.sampledAt).localeCompare(String(right.sampledAt)));
+  const heartRateSources = [...new Set(
+    heartRateTimelineSamples.map((sample) => sample.sourceName).filter(Boolean)
+  )];
   const heartRateSummary = formatHeartRateSummary(heartRate);
   const coolDownHeartRateSummary = formatCoolDownHeartRateSummary(coolDownHeartRate);
   const resultDetails = [
@@ -2161,6 +2424,7 @@ export function CompletedCardioWorkoutSheet({ onClose, workout, zIndex = 2200 })
     ],
     ["Location", results.location ? `${results.location[0].toUpperCase()}${results.location.slice(1)}` : null],
     ["Heart rate", heartRateSummary],
+    ["Heart-rate source", heartRateSources.join(", ") || null],
   ].filter(([, value]) => value);
   const completedAt = new Date(workout.completedAt || workout.completed_at);
 

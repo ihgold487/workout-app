@@ -398,9 +398,14 @@ export function summarizeCardioHeartRateSamples(
       continue;
     }
 
+    const sourceName = typeof sample?.sourceName === "string"
+      ? sample.sourceName.trim()
+      : "";
+
     readingsByTimestamp.set(new Date(sampledAtMilliseconds).toISOString(), {
       beatsPerMinute: Math.round(beatsPerMinute * 10) / 10,
       sampledAt: new Date(sampledAtMilliseconds).toISOString(),
+      ...(sourceName ? { sourceName } : {}),
     });
   }
 

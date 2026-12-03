@@ -242,6 +242,8 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "scanForHeartRateMonitors", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "connect", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "connectSaved", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getSavedMonitor", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "disconnect", returnType: CAPPluginReturnPromise)
     ]
 
@@ -250,9 +252,13 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
     private var centralManager: CBCentralManager?
     private var discoveredPeripherals: [UUID: CBPeripheral] = [:]
     private var scanCall: CAPPluginCall?
+    private var savedConnectCall: CAPPluginCall?
     private var connectCall: CAPPluginCall?
+    private var connectingPeripheral: CBPeripheral?
     private var connectedPeripheral: CBPeripheral?
     private var scanTimeout: DispatchWorkItem?
+    private let savedMonitorIdentifierKey = "externalHeartRateMonitorIdentifier"
+    private let savedMonitorNameKey = "externalHeartRateMonitorName"
 
     @objc func scanForHeartRateMonitors(_ call: CAPPluginCall) {
         ensureCentralManager()
@@ -279,16 +285,37 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
             return
         }
 
-        scanTimeout?.cancel()
-        centralManager?.stopScan()
+        connect(call, to: peripheral)
+    }
 
-        if let connectedPeripheral,
-           connectedPeripheral.identifier != peripheral.identifier {
-            centralManager?.cancelPeripheralConnection(connectedPeripheral)
+    @objc func connectSaved(_ call: CAPPluginCall) {
+        ensureCentralManager()
+        guard centralManager?.state == .poweredOn else {
+            savedConnectCall = call
+            return
         }
 
-        connectCall = call
-        centralManager?.connect(peripheral)
+        guard let identifierValue = UserDefaults.standard.string(forKey: savedMonitorIdentifierKey),
+              let identifier = UUID(uuidString: identifierValue),
+              let peripheral = centralManager?.retrievePeripherals(withIdentifiers: [identifier]).first else {
+            call.reject("No saved external heart-rate monitor is available. Connect it from the cardio template first.")
+            return
+        }
+
+        connect(call, to: peripheral)
+    }
+
+    @objc func getSavedMonitor(_ call: CAPPluginCall) {
+        guard let deviceId = UserDefaults.standard.string(forKey: savedMonitorIdentifierKey) else {
+            call.resolve(["configured": false])
+            return
+        }
+
+        call.resolve([
+            "configured": true,
+            "deviceId": deviceId,
+            "name": UserDefaults.standard.string(forKey: savedMonitorNameKey) ?? "External heart-rate monitor"
+        ])
     }
 
     @objc func disconnect(_ call: CAPPluginCall) {
@@ -298,7 +325,19 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
         if let connectedPeripheral {
             centralManager?.cancelPeripheralConnection(connectedPeripheral)
         }
+        if let connectingPeripheral {
+            centralManager?.cancelPeripheralConnection(connectingPeripheral)
+        }
 
+        if let connectCall {
+            self.connectCall = nil
+            connectCall.reject("Heart-rate monitor connection cancelled.")
+        }
+        if let savedConnectCall {
+            self.savedConnectCall = nil
+            savedConnectCall.reject("Heart-rate monitor connection cancelled.")
+        }
+        connectingPeripheral = nil
         connectedPeripheral = nil
         notifyListeners("connectionState", data: ["connected": false])
         call.resolve(["disconnected": true])
@@ -310,12 +349,20 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
                 self.scanCall = nil
                 scanCall.reject(bluetoothUnavailableMessage())
             }
+            if let savedConnectCall {
+                self.savedConnectCall = nil
+                savedConnectCall.reject(bluetoothUnavailableMessage())
+            }
             return
         }
 
         if let scanCall {
             self.scanCall = nil
             beginScan(scanCall)
+        }
+        if let savedConnectCall {
+            self.savedConnectCall = nil
+            connectSaved(savedConnectCall)
         }
     }
 
@@ -329,6 +376,7 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
     }
 
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        connectingPeripheral = nil
         connectedPeripheral = peripheral
         peripheral.delegate = self
         peripheral.discoverServices([heartRateService])
@@ -339,6 +387,7 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
         didFailToConnect peripheral: CBPeripheral,
         error: Error?
     ) {
+        connectingPeripheral = nil
         rejectConnection(error?.localizedDescription ?? "The heart-rate monitor could not connect.")
     }
 
@@ -347,6 +396,9 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
         didDisconnectPeripheral peripheral: CBPeripheral,
         error: Error?
     ) {
+        if connectingPeripheral?.identifier == peripheral.identifier {
+            connectingPeripheral = nil
+        }
         let wasConnected = connectedPeripheral?.identifier == peripheral.identifier
         connectedPeripheral = nil
 
@@ -395,6 +447,7 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
         }
 
         peripheral.setNotifyValue(true, for: characteristic)
+        saveMonitor(peripheral)
         connectCall?.resolve([
             "connected": true,
             "deviceId": peripheral.identifier.uuidString,
@@ -435,6 +488,42 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
         }
     }
 
+    private func connect(_ call: CAPPluginCall, to peripheral: CBPeripheral) {
+        scanTimeout?.cancel()
+        centralManager?.stopScan()
+
+        if connectedPeripheral?.identifier == peripheral.identifier {
+            saveMonitor(peripheral)
+            call.resolve([
+                "connected": true,
+                "deviceId": peripheral.identifier.uuidString,
+                "name": peripheral.name ?? savedMonitorName()
+            ])
+            return
+        }
+
+        if let connectedPeripheral {
+            centralManager?.cancelPeripheralConnection(connectedPeripheral)
+        }
+        if let connectingPeripheral,
+           connectingPeripheral.identifier != peripheral.identifier {
+            centralManager?.cancelPeripheralConnection(connectingPeripheral)
+        }
+
+        connectCall = call
+        connectingPeripheral = peripheral
+        centralManager?.connect(peripheral)
+    }
+
+    private func saveMonitor(_ peripheral: CBPeripheral) {
+        UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: savedMonitorIdentifierKey)
+        UserDefaults.standard.set(peripheral.name ?? "External heart-rate monitor", forKey: savedMonitorNameKey)
+    }
+
+    private func savedMonitorName() -> String {
+        UserDefaults.standard.string(forKey: savedMonitorNameKey) ?? "External heart-rate monitor"
+    }
+
     private func beginScan(_ call: CAPPluginCall) {
         discoveredPeripherals.removeAll()
         scanTimeout?.cancel()
@@ -466,6 +555,7 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
     private func rejectConnection(_ message: String) {
         connectCall?.reject(message)
         connectCall = nil
+        connectingPeripheral = nil
         connectedPeripheral = nil
         notifyListeners("connectionState", data: ["connected": false, "message": message])
     }
