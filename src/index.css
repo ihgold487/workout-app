@@ -1773,7 +1773,7 @@ code {
   flex: 0 0 74px;
   gap: 3px;
   justify-items: center;
-  min-height: 64px;
+  min-height: 70px;
   padding: 6px 5px;
   position: relative;
   text-align: center;
@@ -1801,14 +1801,27 @@ code {
   border-radius: 999px;
   color: var(--phase-color);
   display: inline-flex;
-  height: 26px;
+  height: 30px;
   justify-content: center;
-  width: 26px;
+  width: 30px;
 }
 
 .cardio-phase-ribbon__item[data-complete="true"] .cardio-phase-ribbon__icon {
   background: color-mix(in srgb, #16a34a 16%, var(--surface-muted));
   color: #16a34a;
+}
+
+.cardio-phase-ribbon__asset-icon {
+  background: var(--phase-color);
+  display: block;
+  height: 20px;
+  -webkit-mask: var(--phase-icon) center / contain no-repeat;
+  mask: var(--phase-icon) center / contain no-repeat;
+  width: 20px;
+}
+
+.cardio-phase-ribbon__item[data-complete="true"] .cardio-phase-ribbon__asset-icon {
+  background: #16a34a;
 }
 
 .cardio-phase-ribbon__interval-icons {

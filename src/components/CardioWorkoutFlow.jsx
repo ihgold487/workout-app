@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, ArrowLeft, Check, ChevronLeft, Coffee, Download, HeartPulse, Pause, Pencil, Play, RefreshCw, RotateCcw, Save, SkipForward, SlidersHorizontal, Square, Trash2, Wind, X, Zap } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ChevronLeft, Download, HeartPulse, Pause, Pencil, Play, RefreshCw, RotateCcw, Save, SkipBack, SkipForward, SlidersHorizontal, Square, Trash2, X } from "lucide-react";
+import coolDownPhaseIcon from "../assets/cardio-phase-icons/CoolDown.png";
+import recoveryPhaseIcon from "../assets/cardio-phase-icons/Recovery.png";
+import restPhaseIcon from "../assets/cardio-phase-icons/Rest.png";
+import warmUpPhaseIcon from "../assets/cardio-phase-icons/WarmUp.png";
+import workingPhaseIcon from "../assets/cardio-phase-icons/Working.png";
 import { AppPageHeader, AppSectionCard, AppSectionHeading } from "./ui/AppSurface";
 import {
   canUseNativeAppleHealth,
@@ -49,6 +54,16 @@ import {
   getSavedExternalHeartRateMonitor,
   scanForExternalHeartRateMonitors,
 } from "../native/externalHeartRate";
+import {
+  addSpotifyPlaybackListener,
+  canUseNativeSpotifyPlayback,
+  connectSpotifyPlayback,
+  getSpotifyPlaybackState,
+  openSpotifyApp,
+  skipSpotifyNext,
+  skipSpotifyPrevious,
+  toggleSpotifyPlayback,
+} from "../native/spotifyPlayback";
 
 function Field({ children, label }) {
   return (
@@ -124,14 +139,24 @@ function formatCurrentCardioActivity(phase, targetMode) {
   return settings.length > 0 ? settings.join(" · ") : phase.label;
 }
 
-function getCardioPhaseIcon(kind) {
+function getCardioPhaseIconSource(kind) {
   return {
-    cooldown: Wind,
-    recovery: RefreshCw,
-    rest: Coffee,
-    warmup: Play,
-    work: Zap,
-  }[kind] || HeartPulse;
+    cooldown: coolDownPhaseIcon,
+    recovery: recoveryPhaseIcon,
+    rest: restPhaseIcon,
+    warmup: warmUpPhaseIcon,
+    work: workingPhaseIcon,
+  }[kind] || workingPhaseIcon;
+}
+
+function CardioPhaseArtwork({ kind }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="cardio-phase-ribbon__asset-icon"
+      style={{ "--phase-icon": `url(${getCardioPhaseIconSource(kind)})` }}
+    />
+  );
 }
 
 function getCardioPhaseRibbonItems(phases, isHiit) {
@@ -208,7 +233,7 @@ function CardioPhaseRibbon({ completed, phaseIndex, phases, timerStatus, workout
                     data-current={isCurrent && activePhase?.kind === "work" ? "true" : "false"}
                     style={{ "--phase-color": workPhase.color }}
                   >
-                    {isComplete ? <Check size={16} strokeWidth={3} /> : <Zap size={16} />}
+                    {isComplete ? <Check size={16} strokeWidth={3} /> : <CardioPhaseArtwork kind="work" />}
                   </span>
                 )}
                 {recoveryPhase && (
@@ -217,7 +242,7 @@ function CardioPhaseRibbon({ completed, phaseIndex, phases, timerStatus, workout
                     data-current={isCurrent && activePhase?.kind === "recovery" ? "true" : "false"}
                     style={{ "--phase-color": recoveryPhase.color }}
                   >
-                    {isComplete ? <Check size={16} strokeWidth={3} /> : <RefreshCw size={16} />}
+                    {isComplete ? <Check size={16} strokeWidth={3} /> : <CardioPhaseArtwork kind="recovery" />}
                   </span>
                 )}
               </span>
@@ -230,8 +255,6 @@ function CardioPhaseRibbon({ completed, phaseIndex, phases, timerStatus, workout
         }
 
         const phase = item.phase;
-        const Icon = getCardioPhaseIcon(phase.kind);
-
         return (
           <div
             aria-current={isCurrent ? "step" : undefined}
@@ -245,12 +268,159 @@ function CardioPhaseRibbon({ completed, phaseIndex, phases, timerStatus, workout
             title={phase.label}
           >
             <span className="cardio-phase-ribbon__icon" aria-hidden="true">
-              {isComplete ? <Check size={17} strokeWidth={3} /> : <Icon size={17} />}
+              {isComplete ? <Check size={17} strokeWidth={3} /> : <CardioPhaseArtwork kind={phase.kind} />}
             </span>
             <span className="cardio-phase-ribbon__label">{phase.label}</span>
           </div>
         );
       })}
+    </div>
+  );
+}
+
+function SpotifyIcon({ size = 21 }) {
+  return (
+    <svg aria-hidden="true" height={size} viewBox="0 0 24 24" width={size}>
+      <path
+        d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0Zm5.505 17.302a.747.747 0 0 1-1.028.249c-2.817-1.722-6.365-2.111-10.541-1.157a.748.748 0 1 1-.333-1.458c4.57-1.045 8.492-.595 11.653 1.337a.747.747 0 0 1 .249 1.029Zm1.469-3.268a.936.936 0 0 1-1.287.308c-3.225-1.982-8.137-2.557-11.953-1.399a.936.936 0 1 1-.543-1.79c4.363-1.324 9.776-.682 13.475 1.591.44.271.578.848.308 1.29Zm.126-3.404C15.233 8.333 8.85 8.121 5.159 9.242a1.123 1.123 0 1 1-.652-2.149c4.239-1.287 11.289-1.038 15.738 1.602a1.123 1.123 0 0 1-1.145 1.935Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
+function SpotifyArtwork({ imageDataURL, size = 32 }) {
+  if (!imageDataURL) return <SpotifyIcon size={size} />;
+
+  return (
+    <img
+      alt="Spotify playlist cover"
+      src={imageDataURL}
+      style={{
+        borderRadius: "4px",
+        display: "block",
+        height: `${size}px`,
+        objectFit: "contain",
+        width: `${size}px`,
+      }}
+    />
+  );
+}
+
+function formatSpotifyPlaybackTime(milliseconds) {
+  const totalSeconds = Math.max(0, Math.floor(Number(milliseconds) / 1000) || 0);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+function CardioSpotifyTrackProgress({ spotifyState }) {
+  const [now, setNow] = useState(() => Date.now());
+  const duration = Number(spotifyState?.trackDurationMs);
+  const position = Number(spotifyState?.playbackPositionMs);
+  const isPlaying = spotifyState?.connected && spotifyState?.isPaused === false;
+  const receivedAt = Number(spotifyState?.playbackStateReceivedAtMs) || now;
+  const elapsed = Number.isFinite(duration) && duration > 0 && Number.isFinite(position)
+    ? Math.min(duration, Math.max(0, position + (isPlaying ? Math.max(0, now - receivedAt) : 0)))
+    : null;
+
+  useEffect(() => {
+    if (!isPlaying || !Number.isFinite(duration) || duration <= 0 || !Number.isFinite(position)) {
+      return undefined;
+    }
+
+    setNow(Date.now());
+    const interval = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, [duration, isPlaying, position, spotifyState?.playbackPositionMs]);
+
+  if (elapsed == null) return null;
+
+  const label = `${formatSpotifyPlaybackTime(elapsed)} of ${formatSpotifyPlaybackTime(duration)}`;
+  return (
+    <div
+      aria-label={`Spotify track progress: ${label}`}
+      aria-valuemax={Math.round(duration)}
+      aria-valuemin={0}
+      aria-valuenow={Math.round(elapsed)}
+      role="progressbar"
+      style={{ alignItems: "center", display: "flex", gap: "7px", minWidth: 0, width: "100%" }}
+    >
+      <span style={{ color: "var(--text-muted)", fontSize: "10px", fontVariantNumeric: "tabular-nums" }}>
+        {formatSpotifyPlaybackTime(elapsed)}
+      </span>
+      <span
+        aria-hidden="true"
+        style={{
+          background: "color-mix(in srgb, #1db954 22%, var(--surface-muted))",
+          borderRadius: "999px",
+          display: "block",
+          height: "4px",
+          minWidth: 0,
+          overflow: "hidden",
+          width: "100%",
+        }}
+      >
+        <span
+          style={{
+            background: "#1db954",
+            borderRadius: "inherit",
+            display: "block",
+            height: "100%",
+            transition: "width 900ms linear",
+            width: `${Math.min(100, (elapsed / duration) * 100)}%`,
+          }}
+        />
+      </span>
+      <span style={{ color: "var(--text-muted)", fontSize: "10px", fontVariantNumeric: "tabular-nums" }}>
+        {formatSpotifyPlaybackTime(duration)}
+      </span>
+    </div>
+  );
+}
+
+function CardioSpotifyExpandedControls({ busy, onPlayback, onSkip, spotifyState }) {
+  return (
+    <div
+      aria-label="Spotify playback controls"
+      style={{
+        alignItems: "center",
+        background: "var(--surface-raised)",
+        border: "1px solid var(--border)",
+        borderRadius: "10px",
+        display: "grid",
+        gap: "8px",
+        marginTop: "8px",
+        padding: "8px 10px",
+      }}
+    >
+      <div style={{ alignItems: "center", display: "grid", gap: "8px", gridTemplateColumns: "44px minmax(0, 1fr) auto", minWidth: 0 }}>
+        <button
+          aria-label="Open Spotify"
+          onClick={() => void openSpotifyApp()}
+          style={{ alignItems: "center", background: "transparent", border: 0, display: "inline-flex", justifyContent: "center", minHeight: "44px", minWidth: "44px", padding: "6px" }}
+          type="button"
+        >
+          <SpotifyArtwork imageDataURL={spotifyState.playlistImageDataURL} />
+        </button>
+        <div style={{ display: "grid", gap: 0, lineHeight: 1.15, minWidth: 0 }}>
+          <div style={{ fontSize: "13px", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {spotifyState.trackName || (spotifyState.connected ? "Spotify connected" : spotifyState.error ? "Reconnect Spotify" : spotifyState.authorized ? "Connecting to Spotify…" : "Connect Spotify")}
+          </div>
+          <div style={{ color: spotifyState.error ? "var(--danger, #b42318)" : "var(--text-muted)", fontSize: "11px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {spotifyState.error || spotifyState.artistName || "Control playback without leaving your workout"}
+          </div>
+        </div>
+        <div style={{ alignItems: "center", display: "flex", flexShrink: 0, gap: "2px" }}>
+          <button aria-label="Previous Spotify track" disabled={busy || !spotifyState.connected || !spotifyState.canSkipPrevious} onClick={() => void onSkip("previous")} style={{ minHeight: "40px", minWidth: "40px", padding: "8px" }} title="Previous" type="button"><SkipBack size={18} /></button>
+          <button aria-label={spotifyState.connected ? spotifyState.isPaused ? "Resume Spotify" : "Pause Spotify" : "Connect Spotify"} disabled={busy} onClick={() => void onPlayback()} style={{ minHeight: "40px", minWidth: "40px", padding: "8px" }} title={spotifyState.connected ? "Play or pause" : "Connect Spotify"} type="button">
+            {spotifyState.connected && spotifyState.isPaused === false ? <Pause size={18} /> : <Play size={18} />}
+          </button>
+          <button aria-label="Next Spotify track" disabled={busy || !spotifyState.connected || !spotifyState.canSkipNext} onClick={() => void onSkip("next")} style={{ minHeight: "40px", minWidth: "40px", padding: "8px" }} title="Next" type="button"><SkipForward size={18} /></button>
+        </div>
+      </div>
+      <CardioSpotifyTrackProgress spotifyState={spotifyState} />
     </div>
   );
 }
@@ -1892,6 +2062,13 @@ function CardioWorkoutSession({
   const [isSaving, setIsSaving] = useState(false);
   const [keepScreenAwake, setKeepScreenAwake] = useState(true);
   const [workoutControlsOpen, setWorkoutControlsOpen] = useState(false);
+  const [spotifyControlsOpen, setSpotifyControlsOpen] = useState(false);
+  const [spotifyState, setSpotifyState] = useState({
+    available: false,
+    authorized: false,
+    connected: false,
+  });
+  const [spotifyBusy, setSpotifyBusy] = useState(false);
   const [completionDetailsOpen, setCompletionDetailsOpen] = useState(false);
   const [confirmExitWorkout, setConfirmExitWorkout] = useState(false);
   const [confirmComplete, setConfirmComplete] = useState(false);
@@ -1904,6 +2081,21 @@ function CardioWorkoutSession({
     createCardioCompletionDefaults(template.prescription)
   );
   const [hasManualDurationOverride, setHasManualDurationOverride] = useState(false);
+  const updateSpotifyState = useCallback((nextState) => {
+    setSpotifyState((current) => {
+      const next = {
+        ...current,
+        ...nextState,
+        playbackStateReceivedAtMs: Date.now(),
+      };
+
+      if (nextState.connected && !nextState.error) {
+        delete next.error;
+      }
+
+      return next;
+    });
+  }, []);
   const updateResult = (key, value) => {
     if (key === "durationMinutes") setHasManualDurationOverride(value !== "");
     setResults((current) => ({ ...current, [key]: value }));
@@ -1940,6 +2132,81 @@ function CardioWorkoutSession({
     externalHeartRateSamplesRef.current.push(recordedSample);
     return recordedSample;
   }, []);
+  useEffect(() => {
+    if (!canUseNativeSpotifyPlayback()) {
+      return undefined;
+    }
+
+    let disposed = false;
+    let listenerHandle;
+
+    void getSpotifyPlaybackState()
+      .then((state) => {
+        if (!disposed) updateSpotifyState(state);
+      })
+      .catch((error) => {
+        if (!disposed) {
+          setSpotifyState((state) => ({
+            ...state,
+            available: true,
+            error: error?.message || "Unable to read Spotify playback state.",
+          }));
+        }
+      });
+
+    void addSpotifyPlaybackListener((state) => {
+      if (!disposed) {
+        updateSpotifyState(state);
+        setSpotifyBusy(false);
+      }
+    }).then((handle) => {
+      listenerHandle = handle;
+      if (disposed) void handle.remove();
+    });
+
+    return () => {
+      disposed = true;
+      if (listenerHandle) void listenerHandle.remove();
+    };
+  }, [updateSpotifyState]);
+
+  async function handleSpotifyPlayback() {
+    if (spotifyBusy) return;
+
+    setSpotifyBusy(true);
+    try {
+      const state = spotifyState.connected
+        ? await toggleSpotifyPlayback()
+        : await connectSpotifyPlayback();
+      updateSpotifyState(state);
+    } catch (error) {
+      setSpotifyState((state) => ({
+        ...state,
+        error: error?.message || "Spotify playback control failed.",
+      }));
+    } finally {
+      setSpotifyBusy(false);
+    }
+  }
+
+  async function handleSpotifySkip(direction) {
+    if (spotifyBusy || !spotifyState.connected) return;
+
+    setSpotifyBusy(true);
+    try {
+      const state = direction === "next"
+        ? await skipSpotifyNext()
+        : await skipSpotifyPrevious();
+      updateSpotifyState(state);
+    } catch (error) {
+      setSpotifyState((state) => ({
+        ...state,
+        error: error?.message || "Spotify skip control failed.",
+      }));
+    } finally {
+      setSpotifyBusy(false);
+    }
+  }
   const getElapsedTimerSeconds = (now = Date.now()) => {
     if (timerStatus !== "running" || !timerStartedAt) {
       return elapsedBeforeRunSeconds;
@@ -1979,6 +2246,23 @@ function CardioWorkoutSession({
   const prescribedDuration = formatCardioDuration(
     calculateCardioWorkoutDuration(template.prescription)
   );
+  const spotifyCompactLabel = spotifyBusy
+    ? "Spotify connecting"
+    : spotifyState.error
+      ? "Spotify needs attention"
+      : spotifyState.connected
+        ? spotifyState.isPaused
+          ? "Spotify paused"
+          : "Spotify playing"
+        : "Spotify disconnected";
+  const spotifyStatusColor = spotifyState.error
+    ? "#dc2626"
+    : spotifyBusy
+      ? "#d6a100"
+      : spotifyState.connected && spotifyState.isPaused === false
+        ? "#1db954"
+        : "var(--text-muted)";
+  const canUseSpotifyPlayback = canUseNativeSpotifyPlayback();
   const liveHeartRateEndAt = new Date(
     new Date(startedAt).getTime() + elapsedTimerSeconds * 1000
   ).toISOString();
@@ -2230,7 +2514,9 @@ function CardioWorkoutSession({
             alignItems: "center",
             display: "grid",
             gap: "6px",
-            gridTemplateColumns: "32px minmax(0, 1fr) 44px",
+            gridTemplateColumns: canUseSpotifyPlayback
+              ? "32px minmax(0, 1fr) 44px 44px"
+              : "32px minmax(0, 1fr) 44px",
             justifyItems: "center",
             marginInline: "-8px",
           }}
@@ -2279,6 +2565,51 @@ function CardioWorkoutSession({
               {template.name}
             </span>
           </button>
+          {canUseSpotifyPlayback && (
+            <button
+              aria-expanded={spotifyControlsOpen}
+              aria-label={`${spotifyCompactLabel}. ${
+                spotifyControlsOpen
+                  ? "Collapse Spotify controls"
+                  : "Show Spotify controls"
+              }`}
+              onClick={() => setSpotifyControlsOpen((current) => !current)}
+              title={spotifyCompactLabel}
+              type="button"
+              style={{
+                alignItems: "center",
+                background: spotifyControlsOpen
+                  ? "color-mix(in srgb, #1db954 12%, var(--surface-raised))"
+                  : "var(--surface-raised)",
+                border: "1px solid var(--border)",
+                borderRadius: "999px",
+                color: "var(--text)",
+                display: "inline-flex",
+                height: "44px",
+                justifyContent: "center",
+                padding: 0,
+                position: "relative",
+                width: "44px",
+              }}
+            >
+              <span style={{ display: "inline-flex", height: "21px", position: "relative", width: "21px" }}>
+                <SpotifyIcon size={21} />
+                <span
+                  aria-hidden="true"
+                  style={{
+                    background: spotifyStatusColor,
+                    border: "2px solid var(--surface-raised)",
+                    borderRadius: "999px",
+                    bottom: "-3px",
+                    height: "8px",
+                    position: "absolute",
+                    right: "-3px",
+                    width: "8px",
+                  }}
+                />
+              </span>
+            </button>
+          )}
           <button
             aria-label={`Open workout controls: ${template.name}`}
             onClick={() => setWorkoutControlsOpen(true)}
@@ -2314,6 +2645,14 @@ function CardioWorkoutSession({
             prescribedDuration ? `${prescribedDuration} prescribed` : null,
           ].filter(Boolean).join(" · ")}
         </div>
+        {canUseSpotifyPlayback && spotifyControlsOpen && (
+          <CardioSpotifyExpandedControls
+            busy={spotifyBusy}
+            onPlayback={handleSpotifyPlayback}
+            onSkip={handleSpotifySkip}
+            spotifyState={spotifyState}
+          />
+        )}
       </header>
 
       <>
