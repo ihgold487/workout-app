@@ -2038,6 +2038,41 @@ code {
   white-space: nowrap;
 }
 
+.cardio-next-phase-card {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--next-phase-color) 12%, var(--surface-raised)),
+    var(--surface-raised) 72%
+  );
+  border-color: color-mix(in srgb, var(--next-phase-color) 32%, var(--border));
+  border-left: 3px solid var(--next-phase-color);
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+}
+
+.cardio-next-phase-card__eyebrow {
+  color: var(--next-phase-color);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.cardio-next-phase-card > strong {
+  color: var(--text-h);
+  font-size: 17px;
+}
+
+.cardio-next-phase-card__prescription {
+  color: var(--next-phase-color);
+  font-size: 15px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .cardio-preview__content {
   display: grid;
   gap: 14px;

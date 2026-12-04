@@ -3,7 +3,7 @@ import AVFoundation
 import UIKit
 
 @objc(PickerHapticsPlugin)
-public class PickerHapticsPlugin: CAPPlugin, CAPBridgedPlugin {
+public class PickerHapticsPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDelegate {
     public let identifier = "PickerHapticsPlugin"
     public let jsName = "PickerHaptics"
     public let pluginMethods: [CAPPluginMethod] = [
@@ -20,6 +20,21 @@ public class PickerHapticsPlugin: CAPPlugin, CAPBridgedPlugin {
     private let setCompletionFeedbackGenerator = UIImpactFeedbackGenerator(style: .medium)
     private let notificationFeedbackGenerator = UINotificationFeedbackGenerator()
     private var intervalWhistlePlayer: AVAudioPlayer?
+
+    private func endIntervalWhistle() {
+        intervalWhistlePlayer?.stop()
+        intervalWhistlePlayer?.delegate = nil
+        intervalWhistlePlayer = nil
+
+        do {
+            try AVAudioSession.sharedInstance().setActive(
+                false,
+                options: [.notifyOthersOnDeactivation]
+            )
+        } catch {
+            // The alert has already finished. Failing to deactivate should not affect haptics.
+        }
+    }
 
     override public func load() {
         actionImpactFeedbackGenerator.prepare()
@@ -58,18 +73,40 @@ public class PickerHapticsPlugin: CAPPlugin, CAPBridgedPlugin {
             }
 
             do {
+                self.endIntervalWhistle()
+
                 let audioSession = AVAudioSession.sharedInstance()
                 try audioSession.setCategory(.playback, options: [.duckOthers])
                 try audioSession.setActive(true)
 
                 let player = try AVAudioPlayer(contentsOf: soundURL)
+                player.delegate = self
                 player.prepareToPlay()
-                player.play()
                 self.intervalWhistlePlayer = player
+                guard player.play() else {
+                    self.endIntervalWhistle()
+                    call.reject("Unable to start the interval whistle.")
+                    return
+                }
                 call.resolve()
             } catch {
+                self.endIntervalWhistle()
                 call.reject("Unable to play the interval whistle.", nil, error)
             }
+        }
+    }
+
+    public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        DispatchQueue.main.async {
+            guard self.intervalWhistlePlayer === player else { return }
+            self.endIntervalWhistle()
+        }
+    }
+
+    public func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        DispatchQueue.main.async {
+            guard self.intervalWhistlePlayer === player else { return }
+            self.endIntervalWhistle()
         }
     }
 

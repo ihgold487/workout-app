@@ -2361,6 +2361,13 @@ function CardioWorkoutSession({
       : "Interval timer";
   const intervalTimerColor = intervalPhase?.color || "var(--text-muted)";
   const currentActivity = formatCurrentCardioActivity(intervalPhase, targetMode);
+  const nextPhase = intervalTimerState.completed
+    ? null
+    : workoutPhases[intervalTimerState.phaseIndex + 1] || null;
+  const nextPhaseActivity = nextPhase
+    ? formatCurrentCardioActivity(nextPhase, targetMode)
+    : null;
+  const nextPhaseCardColor = nextPhase?.color || "#16a34a";
   const prescribedDuration = formatCardioDuration(
     calculateCardioWorkoutDuration(template.prescription)
   );
@@ -3123,6 +3130,32 @@ function CardioWorkoutSession({
                 </CardioPhaseActivityDescription>
               </div>
             </div>
+          </div>
+          <div
+            aria-live="polite"
+            className="app-section-card cardio-next-phase-card"
+            style={{ "--next-phase-color": nextPhaseCardColor }}
+          >
+            {nextPhase ? (
+              <>
+                <span className="cardio-next-phase-card__eyebrow">Next phase</span>
+                <strong>{nextPhase.label}</strong>
+                <span className="cardio-next-phase-card__prescription">
+                  {nextPhaseActivity}
+                  {nextPhase.durationSeconds
+                    ? ` · ${formatCardioDuration(nextPhase.durationSeconds)}`
+                    : ""}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="cardio-next-phase-card__eyebrow">Workout complete</span>
+                <strong>Final phase</strong>
+                <span className="cardio-next-phase-card__prescription">
+                  No further prescribed phases
+                </span>
+              </>
+            )}
           </div>
           {canUseNativeExternalHeartRate() && (
             <ExternalHeartRateSessionDisplay
