@@ -52,6 +52,7 @@ function logToCloud(log, userId) {
     exercise_snapshot: log.exercise || {},
     distance_meters: results.distanceMeters ?? null,
     duration_seconds: results.durationSeconds ?? null,
+    ended_at: log.endedAt || null,
     elevation_gain_meters: results.elevationGainMeters ?? null,
     elevation_loss_meters: results.elevationLossMeters ?? null,
     grade_percent: results.gradePercent ?? null,
@@ -98,6 +99,7 @@ function heartRateSampleToCloud(sample, userId, logId) {
     beats_per_minute: sample.beatsPerMinute,
     cardio_workout_log_id: logId,
     sampled_at: sample.sampledAt,
+    source_name: sample.sourceName || null,
     user_id: userId,
   };
 }
@@ -226,11 +228,13 @@ function cloudLogToLocal(log, segments = [], heartRateSamples = []) {
       log.maximum_heart_rate_bpm ?? existingHeartRate.maximumBeatsPerMinute,
     minimumBeatsPerMinute:
       log.minimum_heart_rate_bpm ?? existingHeartRate.minimumBeatsPerMinute,
+    source: existingHeartRate.source,
     samples:
       heartRateSamples.length > 0
         ? heartRateSamples.map((sample) => ({
             beatsPerMinute: sample.beats_per_minute,
             sampledAt: sample.sampled_at,
+            ...(sample.source_name ? { sourceName: sample.source_name } : {}),
           }))
         : existingHeartRate.samples || [],
   };
@@ -265,6 +269,7 @@ function cloudLogToLocal(log, segments = [], heartRateSamples = []) {
   return {
     completedAt: log.completed_at,
     createdAt: log.created_at,
+    endedAt: log.ended_at || null,
     exercise: log.exercise_snapshot || {},
     format: log.workout_format,
     id: parseLocalSourceKey(log.source_key),

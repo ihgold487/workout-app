@@ -24,6 +24,7 @@ import {
   createCardioWorkoutExport,
   createCardioExerciseSnapshot,
   createCardioWorkoutLog,
+  getActualCardioMovingDurationSeconds,
   getCardioExercises,
   getCardioWorkoutExportFilename,
   getCardioIntervalTimerState,
@@ -85,12 +86,13 @@ function CompactField({ children, label }) {
   );
 }
 
-function NumericField({ label, onChange, step = "any", value }) {
+function NumericField({ label, max, min = "0", onChange, step = "any", value }) {
   return (
     <Field label={label}>
       <input
         inputMode="decimal"
-        min="0"
+        max={max}
+        min={min}
         onChange={(event) => onChange(event.target.value)}
         step={step}
         type="number"
@@ -2058,6 +2060,10 @@ function CardioWorkoutSession({
   const [timerStartedAt, setTimerStartedAt] = useState(initialStartedAtRef.current);
   const [timerStoppedAt, setTimerStoppedAt] = useState(null);
   const [elapsedBeforeRunSeconds, setElapsedBeforeRunSeconds] = useState(0);
+  // The display timer may jump to the next prescribed phase. Keep a separate
+  // active-time clock so persisted phase timing never treats that jump as time
+  // actually exercised.
+  const [actualElapsedBeforeRunSeconds, setActualElapsedBeforeRunSeconds] = useState(0);
   const [timerNow, setTimerNow] = useState(() => new Date(initialStartedAtRef.current).getTime());
   const [isSaving, setIsSaving] = useState(false);
   const [keepScreenAwake, setKeepScreenAwake] = useState(true);
@@ -2074,13 +2080,22 @@ function CardioWorkoutSession({
   const [confirmComplete, setConfirmComplete] = useState(false);
   const wakeLockRef = useRef(null);
   const intervalTimerPhaseRef = useRef(null);
+  const phaseExecutionRef = useRef({ entries: [], runId: null });
   const externalHeartRateSamplesRef = useRef([]);
   const timerWindowRef = useRef(null);
   const [notes, setNotes] = useState("");
+  const [subjectiveFeedback, setSubjectiveFeedback] = useState({
+    cardiovascularRpe: "",
+    lowerBodyFatigue: "",
+    notes: "",
+    talkTest: "",
+  });
+  const [recoveryPosture, setRecoveryPosture] = useState("unknown");
   const [results, setResults] = useState(() =>
     createCardioCompletionDefaults(template.prescription)
   );
   const [hasManualDurationOverride, setHasManualDurationOverride] = useState(false);
+  const [hasManualMovingDurationOverride, setHasManualMovingDurationOverride] = useState(false);
   const updateSpotifyState = useCallback((nextState) => {
     setSpotifyState((current) => {
       const next = {
@@ -2098,9 +2113,11 @@ function CardioWorkoutSession({
   }, []);
   const updateResult = (key, value) => {
     if (key === "durationMinutes") setHasManualDurationOverride(value !== "");
+    if (key === "movingDurationMinutes") setHasManualMovingDurationOverride(value !== "");
     setResults((current) => ({ ...current, [key]: value }));
   };
   timerWindowRef.current = {
+    actualElapsedBeforeRunSeconds,
     elapsedBeforeRunSeconds,
     timerStartedAt,
     timerStatus,
@@ -2122,7 +2139,7 @@ function CardioWorkoutSession({
 
     const recordedSample = {
       beatsPerMinute,
-      elapsedSeconds: timerWindow.elapsedBeforeRunSeconds + Math.max(
+      elapsedSeconds: timerWindow.actualElapsedBeforeRunSeconds + Math.max(
         0,
         (sampledAt - timerRunStartedAt) / 1000
       ),
@@ -2217,6 +2234,16 @@ function CardioWorkoutSession({
       Math.floor((now - new Date(timerStartedAt).getTime()) / 1000)
     );
   };
+  const getActualElapsedTimerSeconds = (now = Date.now()) => {
+    if (timerStatus !== "running" || !timerStartedAt) {
+      return actualElapsedBeforeRunSeconds;
+    }
+
+    return actualElapsedBeforeRunSeconds + Math.max(
+      0,
+      Math.floor((now - new Date(timerStartedAt).getTime()) / 1000)
+    );
+  };
   const elapsedTimerSeconds = getElapsedTimerSeconds(timerNow);
   const isStarted = timerStatus !== "idle";
   const targetMode = getExerciseTargetMode(template.exercise);
@@ -2224,6 +2251,59 @@ function CardioWorkoutSession({
     () => getCardioWorkoutPhases(template.prescription),
     [template.prescription]
   );
+  const getPhaseExecutionSnapshot = () =>
+    phaseExecutionRef.current.entries.map((entry) => ({ ...entry }));
+  const startPhaseExecution = (phaseIndex, actualElapsedSeconds, startedAtTimestamp) => {
+    if (!Number.isInteger(phaseIndex) || phaseIndex < 0 || phaseIndex >= workoutPhases.length) {
+      return;
+    }
+
+    const entries = phaseExecutionRef.current.entries;
+    const current = entries.at(-1);
+    if (current && current.phaseIndex === phaseIndex && current.actualElapsedEndSeconds == null) {
+      return;
+    }
+
+    entries.push({
+      actualElapsedStartSeconds: Math.max(0, Math.floor(actualElapsedSeconds)),
+      actualStartedAt: startedAtTimestamp,
+      phaseIndex,
+    });
+  };
+  const finishPhaseExecution = (actualElapsedSeconds, endedAtTimestamp) => {
+    const current = phaseExecutionRef.current.entries.at(-1);
+    if (!current || current.actualElapsedEndSeconds != null) return;
+
+    current.actualElapsedEndSeconds = Math.max(
+      current.actualElapsedStartSeconds,
+      Math.floor(actualElapsedSeconds)
+    );
+    current.actualEndedAt = endedAtTimestamp;
+  };
+  const updateMovingDurationFromExecution = (executions) => {
+    if (hasManualMovingDurationOverride) return;
+
+    const segments = workoutPhases.map((phase, phaseIndex) => {
+      const execution = executions.find((entry) => entry.phaseIndex === phaseIndex);
+      return {
+        phaseKind: phase.kind,
+        results: execution?.actualElapsedEndSeconds != null
+          ? {
+            actualDurationSeconds: Math.max(
+              0,
+              execution.actualElapsedEndSeconds - execution.actualElapsedStartSeconds
+            ),
+          }
+          : {},
+      };
+    });
+    setResults((current) => ({
+      ...current,
+      movingDurationMinutes: secondsToMinutes(
+        getActualCardioMovingDurationSeconds(segments)
+      ),
+    }));
+  };
   const intervalTimerState = useMemo(
     () => getCardioIntervalTimerState(template.prescription, elapsedTimerSeconds),
     [elapsedTimerSeconds, template.prescription]
@@ -2341,6 +2421,50 @@ function CardioWorkoutSession({
   }, [isStarted, keepScreenAwake]);
 
   useEffect(() => {
+    if (!startedAt) return;
+
+    const timeline = phaseExecutionRef.current;
+    if (timeline.runId !== startedAt) {
+      timeline.runId = startedAt;
+      timeline.entries = [];
+      if (!intervalTimerState.completed && intervalTimerState.phaseIndex < workoutPhases.length) {
+        startPhaseExecution(
+          intervalTimerState.phaseIndex,
+          getActualElapsedTimerSeconds(),
+          startedAt
+        );
+      }
+      return;
+    }
+
+    const activeEntry = timeline.entries.at(-1);
+    const nextPhaseIndex = intervalTimerState.completed
+      ? null
+      : intervalTimerState.phaseIndex;
+
+    if (activeEntry?.actualElapsedEndSeconds == null &&
+      (nextPhaseIndex == null || activeEntry.phaseIndex !== nextPhaseIndex)) {
+      finishPhaseExecution(getActualElapsedTimerSeconds(), new Date().toISOString());
+    }
+
+    if (nextPhaseIndex != null &&
+      (!activeEntry || activeEntry.phaseIndex !== nextPhaseIndex || activeEntry.actualElapsedEndSeconds != null)) {
+      startPhaseExecution(
+        nextPhaseIndex,
+        getActualElapsedTimerSeconds(),
+        new Date().toISOString()
+      );
+    }
+  }, [
+    actualElapsedBeforeRunSeconds,
+    intervalTimerState.completed,
+    intervalTimerState.phaseIndex,
+    startedAt,
+    timerStatus,
+    workoutPhases.length,
+  ]);
+
+  useEffect(() => {
     if (!startedAt) {
       intervalTimerPhaseRef.current = null;
       return;
@@ -2375,10 +2499,14 @@ function CardioWorkoutSession({
   const pauseOrStopTimer = (nextStatus, { openCompletionDetails = false } = {}) => {
     const now = Date.now();
     setElapsedBeforeRunSeconds(getElapsedTimerSeconds(now));
+    const actualElapsedSeconds = getActualElapsedTimerSeconds(now);
+    setActualElapsedBeforeRunSeconds(actualElapsedSeconds);
     setTimerNow(now);
     setTimerStartedAt(null);
     if (nextStatus === "stopped") {
       const stoppedAt = new Date(now).toISOString();
+      finishPhaseExecution(actualElapsedSeconds, stoppedAt);
+      updateMovingDurationFromExecution(getPhaseExecutionSnapshot());
       setTimerStoppedAt(stoppedAt);
       if (canUseNativeAppleHealth()) {
         void stopWatchWorkout().catch(() => {
@@ -2398,15 +2526,20 @@ function CardioWorkoutSession({
 
     const now = Date.now();
     const nextElapsedSeconds = intervalTimerState.phaseEndSeconds;
+    const actualElapsedSeconds = getActualElapsedTimerSeconds(now);
+    const timestamp = new Date(now).toISOString();
     const isFinalPhase = intervalTimerState.phaseIndex === workoutPhases.length - 1;
 
+    finishPhaseExecution(actualElapsedSeconds, timestamp);
     setElapsedBeforeRunSeconds(nextElapsedSeconds);
+    setActualElapsedBeforeRunSeconds(actualElapsedSeconds);
     setTimerNow(now);
     setTimerStoppedAt(null);
 
     if (isFinalPhase) {
       setTimerStartedAt(null);
-      setTimerStoppedAt(new Date(now).toISOString());
+      setTimerStoppedAt(timestamp);
+      updateMovingDurationFromExecution(getPhaseExecutionSnapshot());
       setTimerStatus("stopped");
       setCompletionDetailsOpen(true);
       if (canUseNativeAppleHealth()) {
@@ -2417,6 +2550,7 @@ function CardioWorkoutSession({
       return;
     }
 
+    startPhaseExecution(intervalTimerState.phaseIndex + 1, actualElapsedSeconds, timestamp);
     setTimerStartedAt(new Date(now).toISOString());
     setTimerStatus("running");
   };
@@ -2432,12 +2566,14 @@ function CardioWorkoutSession({
     const now = new Date();
     setStartedAt(now.toISOString());
     setElapsedBeforeRunSeconds(0);
+    setActualElapsedBeforeRunSeconds(0);
     setTimerNow(now.getTime());
     setTimerStartedAt(now.toISOString());
     setTimerStoppedAt(null);
     setCompletionDetailsOpen(false);
     setConfirmComplete(false);
     externalHeartRateSamplesRef.current = [];
+    phaseExecutionRef.current = { entries: [], runId: null };
     setTimerStatus("running");
   };
 
@@ -2488,10 +2624,15 @@ function CardioWorkoutSession({
       startedAt,
       hasManualDurationOverride
         ? null
-        : getElapsedTimerSeconds(),
+        : getActualElapsedTimerSeconds(),
       heartRateSamples,
       {
+        actualPhaseExecutions: getPhaseExecutionSnapshot(),
+        endedAt: timerStoppedAt || null,
         heartRateEndAt: timerStoppedAt || null,
+        movingDurationIsUserConfirmed: hasManualMovingDurationOverride,
+        recoveryPosture,
+        subjectiveFeedback,
       }
     ));
   };
@@ -2764,6 +2905,75 @@ function CardioWorkoutSession({
                   <option value="indoor">Indoor</option>
                   <option value="outdoor">Outdoor</option>
                 </select>
+              </Field>
+            </div>
+            {workoutPhases.some((phase) => phase.kind === "rest") && (
+              <Field label="Passive recovery posture">
+                <select
+                  onChange={(event) => setRecoveryPosture(event.target.value)}
+                  value={recoveryPosture}
+                >
+                  <option value="unknown">Unknown</option>
+                  <option value="supine">Supine</option>
+                  <option value="seated">Seated</option>
+                  <option value="standing">Standing</option>
+                  <option value="mixed">Mixed</option>
+                </select>
+              </Field>
+            )}
+            <div style={{ display: "grid", gap: "10px" }}>
+              <div>
+                <h3 style={{ fontSize: "15px", margin: 0 }}>Subjective feedback</h3>
+                <p style={{ color: "var(--text-muted)", fontSize: "13px", margin: "4px 0 0" }}>
+                  Optional ratings help compare effort across sessions.
+                </p>
+              </div>
+              <div className="cardio-field-grid">
+                <NumericField
+                  label="Cardiovascular RPE (0–10)"
+                  max="10"
+                  onChange={(value) => setSubjectiveFeedback((current) => ({
+                    ...current,
+                    cardiovascularRpe: value,
+                  }))}
+                  step="0.5"
+                  value={subjectiveFeedback.cardiovascularRpe}
+                />
+                <NumericField
+                  label="Lower-body fatigue (0–10)"
+                  max="10"
+                  onChange={(value) => setSubjectiveFeedback((current) => ({
+                    ...current,
+                    lowerBodyFatigue: value,
+                  }))}
+                  step="0.5"
+                  value={subjectiveFeedback.lowerBodyFatigue}
+                />
+                <Field label="Talk test">
+                  <select
+                    onChange={(event) => setSubjectiveFeedback((current) => ({
+                      ...current,
+                      talkTest: event.target.value,
+                    }))}
+                    value={subjectiveFeedback.talkTest}
+                  >
+                    <option value="">Not recorded</option>
+                    <option value="normalConversation">Normal conversation</option>
+                    <option value="occasionalPauses">Occasional pauses</option>
+                    <option value="shortSentences">Short sentences</option>
+                    <option value="fewWordsOnly">Few words only</option>
+                  </select>
+                </Field>
+              </div>
+              <Field label="Feedback notes">
+                <textarea
+                  onChange={(event) => setSubjectiveFeedback((current) => ({
+                    ...current,
+                    notes: event.target.value,
+                  }))}
+                  rows="3"
+                  value={subjectiveFeedback.notes}
+                />
               </Field>
             </div>
             <Field label="Session notes">

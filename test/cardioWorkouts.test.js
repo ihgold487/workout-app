@@ -13,6 +13,7 @@ import {
   getCardioWorkoutPhases,
   normalizeCardioPrescription,
   normalizeCardioResults,
+  normalizeCardioSubjectiveFeedback,
   summarizeCardioHeartRateSamples,
 } from "../src/utils/cardioWorkouts.js";
 
@@ -359,6 +360,11 @@ test("retains an external monitor name with saved heart-rate samples", () => {
       sourceName: "COROS HEART RATE A8226C",
     },
   ]);
+  assert.deepEqual(log.results.heartRate.source, {
+    collectionMethod: "bluetoothLE",
+    deviceName: "COROS HEART RATE A8226C",
+    sensorType: "armOptical",
+  });
 });
 
 test("keeps optional cool-down heart rate separate from workout heart rate", () => {
@@ -414,7 +420,7 @@ test("creates a portable JSON export envelope for a completed cardio workout", (
   assert.deepEqual(exported, {
     exportedAt: "2026-12-01T18:00:00.000Z",
     format: "workout-app.completed-cardio-workout",
-    formatVersion: 1,
+    formatVersion: 2,
     workout,
   });
   assert.equal(getCardioWorkoutExportFilename(workout), "2026-12-01-interval-run.json");
@@ -472,4 +478,152 @@ test("persists cardio summary metrics in canonical units and creates phase segme
 
 test("omits empty optional completion values", () => {
   assert.deepEqual(normalizeCardioResults({ durationMinutes: "" }), {});
+});
+
+test("excludes passive Rest from the default moving duration", () => {
+  const defaults = createCardioCompletionDefaults(
+    normalizeCardioPrescription({
+      format: CARDIO_WORKOUT_FORMATS.steady,
+      values: {
+        cooldownDurationSeconds: "30",
+        restDurationSeconds: "300",
+        workDurationSeconds: "120",
+      },
+    })
+  );
+
+  assert.equal(defaults.durationMinutes, "7.5");
+  assert.equal(defaults.movingDurationMinutes, "2.5");
+});
+
+test("does not let passive Rest blank prescribed completion defaults", () => {
+  const defaults = createCardioCompletionDefaults(
+    normalizeCardioPrescription({
+      format: CARDIO_WORKOUT_FORMATS.steady,
+      values: {
+        cooldownCadenceRpm: "90",
+        cooldownDurationSeconds: "30",
+        cooldownGradePercent: "3",
+        cooldownPowerWatts: "175",
+        cooldownResistance: "8",
+        cooldownSpeedMph: "5",
+        restDurationSeconds: "300",
+        workCadenceRpm: "90",
+        workDurationSeconds: "120",
+        workGradePercent: "3",
+        workPowerWatts: "175",
+        workResistance: "8",
+        workSpeedMph: "5",
+      },
+    })
+  );
+
+  assert.equal(defaults.averageSpeedMph, "5");
+  assert.equal(defaults.cadenceRpm, "90");
+  assert.equal(defaults.gradePercent, "3");
+  assert.equal(defaults.maxSpeedMph, "5");
+  assert.equal(defaults.minimumMovingSpeedMph, "5");
+  assert.equal(defaults.powerWatts, "175");
+  assert.equal(defaults.resistance, "8");
+});
+
+test("records actual phase timing, skipped phases, pauses, and passive recovery separately", () => {
+  const prescription = normalizeCardioPrescription({
+    format: CARDIO_WORKOUT_FORMATS.hiit,
+    values: {
+      recoveryDurationSeconds: "60",
+      restDurationSeconds: "300",
+      rounds: "1",
+      warmupDurationSeconds: "60",
+      workDurationSeconds: "120",
+    },
+  });
+  const log = createCardioWorkoutLog(
+    {
+      exercise: { name: "Treadmill" },
+      format: CARDIO_WORKOUT_FORMATS.hiit,
+      id: "timing-test",
+      name: "Timing test",
+      prescription,
+    },
+    {},
+    "",
+    "2026-12-03T10:00:00.000Z",
+    525,
+    [],
+    {
+      actualPhaseExecutions: [
+        {
+          actualElapsedEndSeconds: 45,
+          actualElapsedStartSeconds: 0,
+          actualEndedAt: "2026-12-03T10:00:45.000Z",
+          actualStartedAt: "2026-12-03T10:00:00.000Z",
+          phaseIndex: 0,
+        },
+        {
+          // This phase was extended to 180 active seconds, including a
+          // three-minute pause that advances wall time but not active elapsed.
+          actualElapsedEndSeconds: 225,
+          actualElapsedStartSeconds: 45,
+          actualEndedAt: "2026-12-03T10:06:45.000Z",
+          actualStartedAt: "2026-12-03T10:00:45.000Z",
+          phaseIndex: 1,
+        },
+        {
+          actualElapsedEndSeconds: 225,
+          actualElapsedStartSeconds: 225,
+          actualEndedAt: "2026-12-03T10:06:45.000Z",
+          actualStartedAt: "2026-12-03T10:06:45.000Z",
+          phaseIndex: 2,
+        },
+        {
+          actualElapsedEndSeconds: 525,
+          actualElapsedStartSeconds: 225,
+          actualEndedAt: "2026-12-03T10:11:45.000Z",
+          actualStartedAt: "2026-12-03T10:06:45.000Z",
+          phaseIndex: 3,
+        },
+      ],
+      endedAt: "2026-12-03T10:11:45.000Z",
+      recoveryPosture: "seated",
+      subjectiveFeedback: {
+        cardiovascularRpe: "2.5",
+        lowerBodyFatigue: "1",
+        notes: "Comfortable throughout.",
+        talkTest: "normalConversation",
+      },
+    }
+  );
+
+  assert.equal(log.endedAt, "2026-12-03T10:11:45.000Z");
+  assert.equal(log.results.durationSeconds, 525);
+  assert.equal(log.results.movingDurationSeconds, 225);
+  assert.deepEqual(log.segments.map((segment) => segment.results.actualDurationSeconds), [45, 180, 0, 300]);
+  assert.deepEqual(log.segments[2].results, {
+    actualDurationSeconds: 0,
+    actualElapsedEndSeconds: 225,
+    actualElapsedStartSeconds: 225,
+    actualEndedAt: "2026-12-03T10:06:45.000Z",
+    actualStartedAt: "2026-12-03T10:06:45.000Z",
+  });
+  assert.equal(log.segments[3].results.recoveryType, "passive");
+  assert.equal(log.segments[3].results.posture, "seated");
+  assert.deepEqual(log.results.subjectiveFeedback, {
+    cardiovascularRpe: 2.5,
+    lowerBodyFatigue: 1,
+    notes: "Comfortable throughout.",
+    talkTest: "normalConversation",
+  });
+});
+
+test("keeps only valid optional subjective feedback values", () => {
+  assert.deepEqual(
+    normalizeCardioSubjectiveFeedback({
+      cardiovascularRpe: "2.25",
+      lowerBodyFatigue: "11",
+      notes: "",
+      talkTest: "not-an-option",
+    }),
+    {}
+  );
 });

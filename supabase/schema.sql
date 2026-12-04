@@ -3013,6 +3013,7 @@ create table if not exists public.cardio_workout_logs (
   maximum_heart_rate_bpm numeric,
   notes text,
   started_at timestamptz,
+  ended_at timestamptz,
   completed_at timestamptz not null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -3047,6 +3048,7 @@ create table if not exists public.cardio_heart_rate_samples (
   cardio_workout_log_id uuid not null references public.cardio_workout_logs (id) on delete cascade,
   sampled_at timestamptz not null,
   beats_per_minute numeric not null check (beats_per_minute > 0),
+  source_name text,
   created_at timestamptz not null default now(),
   unique (cardio_workout_log_id, sampled_at)
 );

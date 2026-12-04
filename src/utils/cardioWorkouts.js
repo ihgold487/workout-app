@@ -292,32 +292,35 @@ function getUniformPhaseTarget(phases, key) {
 // completed workout faster while keeping every field editable before saving.
 export function createCardioCompletionDefaults(prescription = {}) {
   const phases = getCardioWorkoutPhases(prescription);
+  const movingPhases = phases.filter((phase) => phase.kind !== "rest");
   const durationSeconds = calculateCardioWorkoutDuration(prescription);
+  const movingDurationSeconds = movingPhases
+    .reduce((total, phase) => total + phase.durationSeconds, 0);
   const defaultDuration = secondsToMinutes(durationSeconds);
-  const phaseSpeeds = phases.map((phase) => Number(phase.target?.speedMetersPerSecond));
+  const phaseSpeeds = movingPhases.map((phase) => Number(phase.target?.speedMetersPerSecond));
   const hasSpeedForEveryPhase =
-    phases.length > 0 && phaseSpeeds.every((speed) => Number.isFinite(speed) && speed > 0);
+    movingPhases.length > 0 && phaseSpeeds.every((speed) => Number.isFinite(speed) && speed > 0);
   const projectedDistanceMeters = hasSpeedForEveryPhase
-    ? phases.reduce(
+    ? movingPhases.reduce(
       (total, phase, index) => total + phase.durationSeconds * phaseSpeeds[index],
       0
     )
     : null;
   const prescribedDistanceMeters = optionalPositiveNumber(prescription.plannedDistanceMeters);
   const averageSpeedMetersPerSecond =
-    hasSpeedForEveryPhase && durationSeconds
-      ? projectedDistanceMeters / durationSeconds
+    hasSpeedForEveryPhase && movingDurationSeconds
+      ? projectedDistanceMeters / movingDurationSeconds
       : null;
 
   return {
     averageSpeedMph: metersPerSecondToMph(averageSpeedMetersPerSecond),
     caloriesKilocalories: "",
-    cadenceRpm: completionValue(getUniformPhaseTarget(phases, "cadenceRpm")),
+    cadenceRpm: completionValue(getUniformPhaseTarget(movingPhases, "cadenceRpm")),
     distanceMiles: metersToMiles(prescribedDistanceMeters ?? projectedDistanceMeters),
     durationMinutes: defaultDuration,
     elevationGainFeet: "",
     elevationLossFeet: "",
-    gradePercent: completionValue(getUniformPhaseTarget(phases, "gradePercent")),
+    gradePercent: completionValue(getUniformPhaseTarget(movingPhases, "gradePercent")),
     location: "",
     maxSpeedMph: hasSpeedForEveryPhase
       ? metersPerSecondToMph(Math.max(...phaseSpeeds))
@@ -325,9 +328,11 @@ export function createCardioCompletionDefaults(prescription = {}) {
     minimumMovingSpeedMph: hasSpeedForEveryPhase
       ? metersPerSecondToMph(Math.min(...phaseSpeeds))
       : "",
-    movingDurationMinutes: defaultDuration,
-    powerWatts: completionValue(getUniformPhaseTarget(phases, "powerWatts")),
-    resistance: completionValue(getUniformPhaseTarget(phases, "resistance")),
+    // Rest is deliberately passive. It belongs in the total workout duration
+    // but never in the default moving duration.
+    movingDurationMinutes: secondsToMinutes(movingDurationSeconds),
+    powerWatts: completionValue(getUniformPhaseTarget(movingPhases, "powerWatts")),
+    resistance: completionValue(getUniformPhaseTarget(movingPhases, "resistance")),
   };
 }
 
@@ -384,6 +389,105 @@ export function normalizeCardioResults(values = {}) {
   });
 }
 
+const RECOVERY_POSTURES = new Set([
+  "supine",
+  "seated",
+  "standing",
+  "mixed",
+  "unknown",
+]);
+
+function normalizeHalfPointRating(value) {
+  const rating = optionalNonNegativeNumber(value);
+  if (rating == null || rating > 10 || Math.round(rating * 2) !== rating * 2) {
+    return null;
+  }
+  return rating;
+}
+
+export function normalizeCardioSubjectiveFeedback(values = {}) {
+  const talkTest = [
+    "normalConversation",
+    "occasionalPauses",
+    "shortSentences",
+    "fewWordsOnly",
+  ].includes(values.talkTest)
+    ? values.talkTest
+    : null;
+
+  return compactObject({
+    additionalComfortableDurationMinutes: optionalNonNegativeNumber(
+      values.additionalComfortableDurationMinutes
+    ),
+    additionalDurationIsLowerBound:
+      typeof values.additionalDurationIsLowerBound === "boolean"
+        ? values.additionalDurationIsLowerBound
+        : null,
+    cardiovascularRpe: normalizeHalfPointRating(values.cardiovascularRpe),
+    lowerBodyFatigue: normalizeHalfPointRating(values.lowerBodyFatigue),
+    notes: optionalText(values.notes),
+    talkTest,
+  });
+}
+
+function normalizedActualPhaseExecutions(executions = []) {
+  const executionByPosition = new Map();
+
+  for (const execution of Array.isArray(executions) ? executions : []) {
+    const position = Number(execution?.phaseIndex);
+    const start = optionalNonNegativeNumber(execution?.actualElapsedStartSeconds);
+    const end = optionalNonNegativeNumber(execution?.actualElapsedEndSeconds);
+
+    if (!Number.isInteger(position) || position < 0 || start == null || end == null || end < start) {
+      continue;
+    }
+
+    executionByPosition.set(position, {
+      actualElapsedEndSeconds: Math.round(end),
+      actualElapsedStartSeconds: Math.round(start),
+      actualEndedAt: optionalText(execution.actualEndedAt),
+      actualStartedAt: optionalText(execution.actualStartedAt),
+    });
+  }
+
+  return executionByPosition;
+}
+
+export function getActualCardioMovingDurationSeconds(segments = []) {
+  const duration = (Array.isArray(segments) ? segments : []).reduce(
+    (total, segment) => {
+      if (segment?.phaseKind === "rest") return total;
+
+      const actualDuration = optionalNonNegativeNumber(
+        segment?.results?.actualDurationSeconds
+      );
+      return total + (actualDuration ?? 0);
+    },
+    0
+  );
+
+  return Math.round(duration);
+}
+
+function inferHeartRateSource(samples = []) {
+  const names = [...new Set(
+    (Array.isArray(samples) ? samples : [])
+      .map((sample) => optionalText(sample?.sourceName))
+      .filter(Boolean)
+  )];
+
+  if (names.length !== 1) return null;
+
+  const deviceName = names[0];
+  const isCoros = /\bcoros\b/i.test(deviceName);
+
+  return {
+    collectionMethod: isCoros ? "bluetoothLE" : "healthKit",
+    deviceName,
+    sensorType: isCoros ? "armOptical" : "unknown",
+  };
+}
+
 export function summarizeCardioHeartRateSamples(
   samples = [],
   { endAt = null, startedAt = null } = {}
@@ -432,6 +536,9 @@ export function summarizeCardioHeartRateSamples(
     maximumBeatsPerMinute: Math.max(...values),
     minimumBeatsPerMinute: Math.min(...values),
     samples: normalizedSamples,
+    ...(inferHeartRateSource(normalizedSamples)
+      ? { source: inferHeartRateSource(normalizedSamples) }
+      : {}),
   };
 }
 
@@ -470,7 +577,10 @@ export function createCardioWorkoutExport(workout, exportedAt = new Date()) {
   return {
     exportedAt: exportedAt.toISOString(),
     format: "workout-app.completed-cardio-workout",
-    formatVersion: 1,
+    // Version two adds optional actual timing, structured feedback, recovery
+    // posture, and acquisition metadata. Version-one records remain valid:
+    // their fields are simply absent from this envelope.
+    formatVersion: 2,
     workout: structuredClone(workout),
   };
 }
@@ -495,12 +605,21 @@ export function createCardioWorkoutLog(
   startedAt,
   timerDurationSeconds = null,
   heartRateSamples = [],
-  { coolDown = null, heartRateEndAt = null } = {}
+  {
+    actualPhaseExecutions = [],
+    coolDown = null,
+    endedAt = null,
+    heartRateEndAt = null,
+    movingDurationIsUserConfirmed = false,
+    recoveryPosture = "unknown",
+    subjectiveFeedback = null,
+  } = {}
 ) {
   const completedAt = new Date().toISOString();
-  const recordedTimerDuration = optionalPositiveNumber(timerDurationSeconds);
+  const recordedTimerDuration = optionalNonNegativeNumber(timerDurationSeconds);
   const normalizedResults = normalizeCardioResults(results);
-  const sampleWindowEndAt = heartRateEndAt || completedAt;
+  const actualEndedAt = optionalText(endedAt);
+  const sampleWindowEndAt = heartRateEndAt || actualEndedAt || completedAt;
   const coolDownStartedAt = coolDown?.startedAt;
   const coolDownEndedAt = coolDown?.endedAt;
   const coolDownStartsAfterWorkout =
@@ -520,11 +639,20 @@ export function createCardioWorkoutLog(
         startedAt: coolDownStartedAt,
       })
     : null;
-  const segmentDuration =
-    recordedTimerDuration ?? normalizedResults.durationSeconds ?? null;
+  const segmentDuration = recordedTimerDuration ?? normalizedResults.durationSeconds ?? null;
+  const segments = createCardioWorkoutSegments(template.prescription, segmentDuration, {
+    actualPhaseExecutions,
+    recoveryPosture,
+  });
+  const actualMovingDuration = getActualCardioMovingDurationSeconds(segments);
+  const hasActualPhaseTiming = segments.some(
+    (segment) => segment.results?.actualDurationSeconds != null
+  );
+  const normalizedFeedback = normalizeCardioSubjectiveFeedback(subjectiveFeedback || {});
 
   return {
     completedAt,
+    ...(actualEndedAt ? { endedAt: actualEndedAt } : {}),
     exercise: { ...template.exercise },
     format: template.format,
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -535,10 +663,16 @@ export function createCardioWorkoutLog(
       ...(recordedTimerDuration != null
         ? { durationSeconds: recordedTimerDuration }
         : {}),
+      ...(hasActualPhaseTiming && !movingDurationIsUserConfirmed
+        ? { movingDurationSeconds: actualMovingDuration }
+        : {}),
+      ...(Object.keys(normalizedFeedback).length > 0
+        ? { subjectiveFeedback: normalizedFeedback }
+        : {}),
       ...(heartRate ? { heartRate } : {}),
       ...(coolDownHeartRate ? { coolDownHeartRate } : {}),
     },
-    segments: createCardioWorkoutSegments(template.prescription, segmentDuration),
+    segments,
     startedAt: startedAt || null,
     templateId: template.id,
     templateName: template.name,
@@ -547,9 +681,14 @@ export function createCardioWorkoutLog(
 
 export function createCardioWorkoutSegments(
   prescription = {},
-  durationSeconds = null
+  durationSeconds = null,
+  { actualPhaseExecutions = [], recoveryPosture = "unknown" } = {}
 ) {
   const recordedDuration = optionalPositiveNumber(durationSeconds);
+  const executionsByPosition = normalizedActualPhaseExecutions(actualPhaseExecutions);
+  const posture = RECOVERY_POSTURES.has(recoveryPosture)
+    ? recoveryPosture
+    : "unknown";
   let elapsedSeconds = 0;
 
   return getCardioWorkoutPhases(prescription).flatMap((phase, index) => {
@@ -561,6 +700,26 @@ export function createCardioWorkoutSegments(
       return [];
     }
 
+    const execution = executionsByPosition.get(index);
+    const actualDurationSeconds = execution
+      ? Math.max(
+        0,
+        execution.actualElapsedEndSeconds - execution.actualElapsedStartSeconds
+      )
+      : null;
+    const actualResults = execution
+      ? compactObject({
+        actualDurationSeconds,
+        actualElapsedEndSeconds: execution.actualElapsedEndSeconds,
+        actualElapsedStartSeconds: execution.actualElapsedStartSeconds,
+        actualEndedAt: execution.actualEndedAt,
+        actualStartedAt: execution.actualStartedAt,
+        ...(phase.kind === "rest"
+          ? { posture, recoveryType: "passive" }
+          : {}),
+      })
+      : {};
+
     return [{
       elapsedEndSeconds:
         recordedDuration == null
@@ -571,6 +730,7 @@ export function createCardioWorkoutSegments(
       label: phase.label,
       phaseKind: phase.kind,
       position: index,
+      ...(Object.keys(actualResults).length > 0 ? { results: actualResults } : {}),
       target: structuredClone(phase.target || {}),
     }];
   });
