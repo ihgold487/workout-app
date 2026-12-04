@@ -25,7 +25,7 @@ const TREND_OPTIONS = [
   { label: "2 weeks", value: 14 },
   { label: "1 month", value: 30 },
 ];
-const CHART_SETTINGS_STORAGE_KEY = "bodyWeightChartSettings";
+const BODY_WEIGHT_CHART_SETTINGS_STORAGE_KEY = "bodyWeightChartSettings";
 
 function getTodayKey() {
   const today = new Date();
@@ -57,7 +57,7 @@ function isValidOptionValue(options, value) {
   return options.some((option) => option.value === value);
 }
 
-function getStoredChartSettings() {
+function getStoredChartSettings(storageKey) {
   if (typeof window === "undefined") {
     return {
       rangeDays: null,
@@ -67,7 +67,7 @@ function getStoredChartSettings() {
 
   try {
     const parsed = JSON.parse(
-      window.localStorage.getItem(CHART_SETTINGS_STORAGE_KEY) || "{}"
+      window.localStorage.getItem(storageKey) || "{}"
     );
     const rangeDays = isValidOptionValue(RANGE_OPTIONS, parsed.rangeDays)
       ? parsed.rangeDays
@@ -88,18 +88,18 @@ function getStoredChartSettings() {
   }
 }
 
-function saveStoredChartSettings(settings) {
+function saveStoredChartSettings(storageKey, settings) {
   if (typeof window === "undefined") {
     return;
   }
 
   try {
     window.localStorage.setItem(
-      CHART_SETTINGS_STORAGE_KEY,
+      storageKey,
       JSON.stringify(settings)
     );
   } catch (error) {
-    console.warn("Failed to save body weight chart settings:", error);
+    console.warn("Failed to save body measurement chart settings:", error);
   }
 }
 
@@ -138,7 +138,7 @@ function buildTrendPoints(points, trendDays) {
   });
 }
 
-function SelectionSheet({ onClose, onSelect, options, selectedValue, title }) {
+function SelectionSheet({ accentColor, onClose, onSelect, options, selectedValue, title }) {
   return (
     <div
       aria-label={title}
@@ -219,7 +219,7 @@ function SelectionSheet({ onClose, onSelect, options, selectedValue, title }) {
                 style={{
                   alignItems: "center",
                   background: selected ? "var(--surface-muted)" : undefined,
-                  borderColor: selected ? "#ef6c00" : undefined,
+                  borderColor: selected ? accentColor : undefined,
                   display: "flex",
                   fontWeight: selected ? 700 : 500,
                   justifyContent: "space-between",
@@ -230,7 +230,7 @@ function SelectionSheet({ onClose, onSelect, options, selectedValue, title }) {
                 type="button"
               >
                 <span>{option.label}</span>
-                {selected && <Check size={17} color="#ef6c00" />}
+                {selected && <Check size={17} color={accentColor} />}
               </button>
             );
           })}
@@ -240,18 +240,18 @@ function SelectionSheet({ onClose, onSelect, options, selectedValue, title }) {
   );
 }
 
-function WeightChart({ entries, rangeDays, trendDays }) {
+function WeightChart({ accentColor, entries, measurementName, rangeDays, trendDays, unit, valueKey }) {
   const [selectedPointDate, setSelectedPointDate] = useState(null);
   const allPoints = useMemo(
     () =>
       [...entries]
         .map((entry) => ({
           ...entry,
-          weight: parseWeight(entry.weight),
+          weight: parseWeight(entry[valueKey]),
         }))
         .filter((entry) => entry.date && entry.weight)
         .sort((a, b) => a.date.localeCompare(b.date)),
-    [entries]
+    [entries, valueKey]
   );
   const points = useMemo(
     () => filterPointsByRange(allPoints, rangeDays),
@@ -277,7 +277,7 @@ function WeightChart({ entries, rangeDays, trendDays }) {
           padding: "12px",
         }}
       >
-        No weight history yet
+        No {measurementName.toLowerCase()} history yet
       </div>
     );
   }
@@ -349,7 +349,7 @@ function WeightChart({ entries, rangeDays, trendDays }) {
       }}
     >
       <svg
-        aria-label="Body weight chart"
+        aria-label={`${measurementName} chart`}
         role="img"
         viewBox={`0 0 ${width} ${height}`}
         onClick={() => setSelectedPointDate(null)}
@@ -409,7 +409,7 @@ function WeightChart({ entries, rangeDays, trendDays }) {
               x2={point.x}
               y1={previous.y}
               y2={point.y}
-              stroke={trendDays ? "color-mix(in srgb, #ef6c00 30%, var(--border))" : "#ef6c00"}
+              stroke={trendDays ? `color-mix(in srgb, ${accentColor} 30%, var(--border))` : accentColor}
               strokeDasharray={skippedDays ? "5 5" : undefined}
               strokeLinecap="round"
               strokeWidth={trendDays ? "2" : "2.5"}
@@ -428,7 +428,7 @@ function WeightChart({ entries, rangeDays, trendDays }) {
                 x2={point.x}
                 y1={previous.y}
                 y2={point.y}
-                stroke="#ef6c00"
+                stroke={accentColor}
                 strokeDasharray={skippedDays ? "5 5" : undefined}
                 strokeLinecap="round"
                 strokeWidth="3.5"
@@ -438,7 +438,7 @@ function WeightChart({ entries, rangeDays, trendDays }) {
         {plotted.map((point) => (
           <circle
             key={point.date}
-            aria-label={`${point.date}: ${point.weight} lb`}
+            aria-label={`${point.date}: ${point.weight} ${unit}`}
             cx={point.x}
             cy={point.y}
             fill="transparent"
@@ -460,10 +460,10 @@ function WeightChart({ entries, rangeDays, trendDays }) {
               x2={selectedPoint.x}
               y1={paddingTop}
               y2={height - paddingBottom}
-              stroke="color-mix(in srgb, #ef6c00 45%, var(--border))"
+              stroke={`color-mix(in srgb, ${accentColor} 45%, var(--border))`}
               strokeDasharray="4 4"
             />
-            <circle cx={selectedPoint.x} cy={selectedPoint.y} fill="#ef6c00" r="4" />
+            <circle cx={selectedPoint.x} cy={selectedPoint.y} fill={accentColor} r="4" />
             <rect
               x={selectedLabelX - 48}
               y={selectedLabelY - 16}
@@ -481,7 +481,7 @@ function WeightChart({ entries, rangeDays, trendDays }) {
               fontWeight="bold"
               textAnchor="middle"
             >
-              {selectedPoint.weight.toFixed(1)} lb
+              {selectedPoint.weight.toFixed(1)} {unit}
             </text>
             <text
               x={selectedLabelX}
@@ -528,16 +528,24 @@ function WeightChart({ entries, rangeDays, trendDays }) {
 }
 
 export default function BodyWeightSheet({
+  accentColor = "#ef6c00",
+  chartSettingsStorageKey = BODY_WEIGHT_CHART_SETTINGS_STORAGE_KEY,
   entries,
+  entryValueKey = "weight",
+  icon: Icon = Scale,
+  measurementName = "Body weight",
   onClose,
   onDelete,
   onRequestWeightPicker,
   onSave,
+  unit = "lb",
 }) {
   const [draft, setDraft] = useState("");
   const [draftDate, setDraftDate] = useState(getTodayKey);
   const [editingDate, setEditingDate] = useState(null);
-  const [chartSettings, setChartSettings] = useState(getStoredChartSettings);
+  const [chartSettings, setChartSettings] = useState(() =>
+    getStoredChartSettings(chartSettingsStorageKey)
+  );
   const [rangeSheetOpen, setRangeSheetOpen] = useState(false);
   const [trendSheetOpen, setTrendSheetOpen] = useState(false);
   const sortedEntries = useMemo(
@@ -556,7 +564,7 @@ export default function BodyWeightSheet({
         ...nextSettings,
       };
 
-      saveStoredChartSettings(updatedSettings);
+      saveStoredChartSettings(chartSettingsStorageKey, updatedSettings);
 
       return updatedSettings;
     });
@@ -574,7 +582,7 @@ export default function BodyWeightSheet({
   }
 
   function requestWeightPicker(
-    value = parsedDraft || sortedEntries[0]?.weight || ""
+    value = parsedDraft || sortedEntries[0]?.[entryValueKey] || ""
   ) {
     onRequestWeightPicker({
       onSelect: (nextValue) => setDraft(String(nextValue)),
@@ -583,7 +591,7 @@ export default function BodyWeightSheet({
   }
 
   function startEditing(entry) {
-    setDraft(String(entry.weight));
+    setDraft(String(entry[entryValueKey]));
     setDraftDate(entry.date);
     setEditingDate(entry.date);
   }
@@ -592,7 +600,7 @@ export default function BodyWeightSheet({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Body weight details"
+      aria-label={`${measurementName} details`}
       onClick={onClose}
       style={{
         alignItems: "flex-end",
@@ -637,8 +645,8 @@ export default function BodyWeightSheet({
               margin: 0,
             }}
           >
-            <Scale size={18} color="#ef6c00" />
-            Body weight
+            <Icon size={18} color={accentColor} />
+            {measurementName}
           </h2>
           <div
             style={{
@@ -648,12 +656,12 @@ export default function BodyWeightSheet({
             }}
           >
             <button
-              aria-label={`Set weight trend, current ${trendLabel}`}
+              aria-label={`Set ${measurementName.toLowerCase()} trend, current ${trendLabel}`}
               onClick={() => setTrendSheetOpen(true)}
               style={{
                 alignItems: "center",
-                borderColor: trendDays ? "#ef6c00" : undefined,
-                color: trendDays ? "#ef6c00" : undefined,
+                borderColor: trendDays ? accentColor : undefined,
+                color: trendDays ? accentColor : undefined,
                 display: "inline-flex",
                 justifyContent: "center",
                 minHeight: "36px",
@@ -666,12 +674,12 @@ export default function BodyWeightSheet({
               <TrendingUp size={18} />
             </button>
             <button
-              aria-label={`Set weight range, current ${rangeLabel}`}
+              aria-label={`Set ${measurementName.toLowerCase()} range, current ${rangeLabel}`}
               onClick={() => setRangeSheetOpen(true)}
               style={{
                 alignItems: "center",
-                borderColor: rangeDays ? "#ef6c00" : undefined,
-                color: rangeDays ? "#ef6c00" : undefined,
+                borderColor: rangeDays ? accentColor : undefined,
+                color: rangeDays ? accentColor : undefined,
                 display: "inline-flex",
                 justifyContent: "center",
                 minHeight: "36px",
@@ -684,7 +692,7 @@ export default function BodyWeightSheet({
               <CalendarDays size={18} />
             </button>
             <button
-              aria-label="Close body weight details"
+              aria-label={`Close ${measurementName.toLowerCase()} details`}
               onClick={onClose}
               style={{
                 alignItems: "center",
@@ -701,7 +709,15 @@ export default function BodyWeightSheet({
           </div>
         </div>
 
-        <WeightChart entries={entries} rangeDays={rangeDays} trendDays={trendDays} />
+        <WeightChart
+          accentColor={accentColor}
+          entries={entries}
+          measurementName={measurementName}
+          rangeDays={rangeDays}
+          trendDays={trendDays}
+          unit={unit}
+          valueKey={entryValueKey}
+        />
 
         <div
           style={{
@@ -751,9 +767,9 @@ export default function BodyWeightSheet({
               minWidth: 0,
             }}
           >
-            Weight (lb)
+            {measurementName} ({unit})
             <button
-              aria-label="Select body weight"
+              aria-label={`Select ${measurementName.toLowerCase()}`}
               onClick={() => requestWeightPicker()}
               style={{
                 alignItems: "center",
@@ -768,8 +784,8 @@ export default function BodyWeightSheet({
               }}
               type="button"
             >
-              <span>{parsedDraft ? `${parsedDraft} lb` : "Select weight"}</span>
-              <Scale aria-hidden="true" size={17} />
+              <span>{parsedDraft ? `${parsedDraft} ${unit}` : `Select ${measurementName.toLowerCase()}`}</span>
+              <Icon aria-hidden="true" size={17} />
             </button>
           </label>
           <button
@@ -809,7 +825,7 @@ export default function BodyWeightSheet({
                 }}
               >
                 <button
-                  aria-label={`Edit body weight for ${entry.date}`}
+                  aria-label={`Edit ${measurementName.toLowerCase()} for ${entry.date}`}
                   onClick={() => startEditing(entry)}
                   style={{
                     alignItems: "center",
@@ -829,12 +845,12 @@ export default function BodyWeightSheet({
                 >
                   <span>{entry.date}</span>
                   <strong style={{ color: "var(--text-h)" }}>
-                    {entry.weight} {entry.unit || "lb"}
+                    {entry[entryValueKey]} {entry.unit || unit}
                   </strong>
                   <Pencil aria-hidden="true" size={15} />
                 </button>
                 <button
-                  aria-label={`Remove body weight for ${entry.date}`}
+                  aria-label={`Remove ${measurementName.toLowerCase()} for ${entry.date}`}
                   onClick={() => onDelete(entry.date)}
                   style={{
                     alignItems: "center",
@@ -869,7 +885,8 @@ export default function BodyWeightSheet({
           onSelect={(value) => updateChartSettings({ rangeDays: value })}
           options={RANGE_OPTIONS}
           selectedValue={rangeDays}
-          title="Weight range"
+          accentColor={accentColor}
+          title={`${measurementName} range`}
         />
       )}
       {trendSheetOpen && (
@@ -878,7 +895,8 @@ export default function BodyWeightSheet({
           onSelect={(value) => updateChartSettings({ trendDays: value })}
           options={TREND_OPTIONS}
           selectedValue={trendDays}
-          title="Weight trend"
+          accentColor={accentColor}
+          title={`${measurementName} trend`}
         />
       )}
     </div>

@@ -21,6 +21,7 @@ import {
   Coffee,
   Library,
   Plus,
+  Ruler,
   ScanBarcode,
   Scale,
   Search,
@@ -44,6 +45,8 @@ import {
   persistNutritionEntries,
   queueBodyWeightDelete,
   queueBodyWeightUpsert,
+  queueWaistCircumferenceDelete,
+  queueWaistCircumferenceUpsert,
   queueCreatineReminderSettingsUpsert,
   queueNutritionDelete,
   queueNutritionTargetUpsert,
@@ -63,6 +66,7 @@ import { triggerNativePickerSelectionHaptic } from "../native/pickerHaptics";
 
 const NUTRITION_LOG_KEY = "nutritionLogEntries";
 const BODY_WEIGHT_LOG_KEY = "bodyWeightLogEntries";
+const WAIST_CIRCUMFERENCE_LOG_KEY = "waistCircumferenceLogEntries";
 const DAILY_CALORIE_GOAL_KEY = "dailyCalorieGoal";
 const DAILY_CALORIE_GOAL_HISTORY_KEY = "dailyCalorieGoalHistory";
 const CALORIE_CHART_SETTINGS_STORAGE_KEY = "calorieChartSettings";
@@ -433,6 +437,23 @@ function readBodyWeightEntries() {
 
 function saveBodyWeightEntries(entries) {
   localStorage.setItem(BODY_WEIGHT_LOG_KEY, JSON.stringify(entries));
+}
+
+function readWaistCircumferenceEntries() {
+  try {
+    const entries = JSON.parse(
+      localStorage.getItem(WAIST_CIRCUMFERENCE_LOG_KEY) || "[]"
+    );
+
+    return Array.isArray(entries) ? entries : [];
+  } catch (error) {
+    console.error("Failed to load waist circumference entries:", error);
+    return [];
+  }
+}
+
+function saveWaistCircumferenceEntries(entries) {
+  localStorage.setItem(WAIST_CIRCUMFERENCE_LOG_KEY, JSON.stringify(entries));
 }
 
 function readNutritionAddMeal(storageKey = NUTRITION_ADD_MEAL_KEY) {
@@ -4136,6 +4157,9 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
   const [bodyWeightEntries, setBodyWeightEntries] = useState(
     readBodyWeightEntries
   );
+  const [waistCircumferenceEntries, setWaistCircumferenceEntries] = useState(
+    readWaistCircumferenceEntries
+  );
   const [dailyCalorieGoal, setDailyCalorieGoal] = useState(() =>
     readDailyCalorieGoal(dailyCalorieGoalStorageKey)
   );
@@ -4184,6 +4208,9 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
   const [weightSheetOpen, setWeightSheetOpen] = useState(false);
   const [weightPickerOpen, setWeightPickerOpen] = useState(false);
   const [weightPickerRequest, setWeightPickerRequest] = useState(null);
+  const [waistSheetOpen, setWaistSheetOpen] = useState(false);
+  const [waistPickerOpen, setWaistPickerOpen] = useState(false);
+  const [waistPickerRequest, setWaistPickerRequest] = useState(null);
 
   useEffect(() => {
     if (openBodyWeightRequest) {
@@ -4535,6 +4562,12 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
       [...bodyWeightEntries].sort((a, b) => b.date.localeCompare(a.date))[0] ||
       null,
     [bodyWeightEntries]
+  );
+  const latestWaistCircumference = useMemo(
+    () =>
+      [...waistCircumferenceEntries].sort((a, b) => b.date.localeCompare(a.date))[0] ||
+      null,
+    [waistCircumferenceEntries]
   );
   const totals = useMemo(() => totalEntries(dayEntries), [dayEntries]);
   const mealGroups = useMemo(
@@ -5363,6 +5396,11 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
   function updateBodyWeightEntries(nextEntries) {
     setBodyWeightEntries(nextEntries);
     saveBodyWeightEntries(nextEntries);
+  }
+
+  function updateWaistCircumferenceEntries(nextEntries) {
+    setWaistCircumferenceEntries(nextEntries);
+    saveWaistCircumferenceEntries(nextEntries);
   }
 
   function buildEntryPayload(entryId = Date.now()) {
@@ -6946,6 +6984,53 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
     }
   }
 
+  async function saveWaistCircumference(entryDate, circumferenceValue) {
+    const value = parseMacroValue(circumferenceValue);
+    if (!value) return;
+
+    const existingEntry = waistCircumferenceEntries.find(
+      (entry) => entry.date === entryDate
+    );
+    const nextEntry = {
+      date: entryDate,
+      id: existingEntry?.id || Date.now(),
+      unit: "cm",
+      value,
+    };
+    const nextEntries = [
+      ...waistCircumferenceEntries.filter((entry) => entry.date !== entryDate),
+      nextEntry,
+    ].sort((a, b) => a.date.localeCompare(b.date));
+
+    updateWaistCircumferenceEntries(nextEntries);
+
+    if (!session?.user?.id || !isSupabaseConfigured) return;
+
+    try {
+      await queueWaistCircumferenceUpsert(session.user.id, nextEntry);
+      setWeightSyncStatus("");
+    } catch (error) {
+      console.error("Failed to queue waist circumference:", error);
+      setWeightSyncStatus("Waist circumference saved locally; sync queue failed.");
+    }
+  }
+
+  async function removeWaistCircumference(entryDate) {
+    updateWaistCircumferenceEntries(
+      waistCircumferenceEntries.filter((entry) => entry.date !== entryDate)
+    );
+
+    if (!session?.user?.id || !isSupabaseConfigured) return;
+
+    try {
+      await queueWaistCircumferenceDelete(session.user.id, entryDate);
+      setWeightSyncStatus("");
+    } catch (error) {
+      console.error("Failed to queue waist circumference deletion:", error);
+      setWeightSyncStatus("Waist circumference deleted locally; sync queue failed.");
+    }
+  }
+
   function toggleDailyCreatine() {
     if (creatineAutoDetected) {
       return;
@@ -7106,13 +7191,13 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
     <div className="nutrition-view">
       <AppPageHeader
         icon={<NutritionBowlIcon size={31} strokeWidth={1.45} />}
-        subtitle="Calories, macros, meals, and body weight"
+        subtitle="Calories, macros, meals, and body measurements"
         title="Nutrition"
       />
 
       <div className="nutrition-view__tracking-heading">
         <strong>Tracking</strong>
-        <span>Weight, goals, and reminders</span>
+        <span>Measurements, goals, and reminders</span>
       </div>
       <div className="nutrition-view__quick-actions">
       <section
@@ -7160,6 +7245,67 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
           onClick={(event) => {
             event.stopPropagation();
             setWeightPickerOpen(true);
+          }}
+          style={{
+            alignItems: "center",
+            display: "inline-flex",
+            justifyContent: "center",
+            minHeight: "34px",
+            minWidth: "34px",
+            padding: 0,
+          }}
+          type="button"
+        >
+          <Plus size={18} />
+        </button>
+      </section>
+
+
+      <section
+        className="nutrition-view__utility-card"
+        aria-label="Waist circumference"
+        onClick={() => {
+          setWaistSheetOpen(true);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            setWaistSheetOpen(true);
+          }
+        }}
+        role="button"
+        style={{
+          alignItems: "center",
+          background: "var(--surface-raised)",
+          border: "1px solid var(--border)",
+          borderRadius: "14px",
+          cursor: "pointer",
+          display: "grid",
+          gap: "10px",
+          gridTemplateColumns: "auto auto minmax(0, 1fr) auto",
+          padding: "10px 12px",
+        }}
+        tabIndex={0}
+      >
+        <Ruler size={20} color="#7c3aed" />
+        <strong>Waist circumference</strong>
+        <span
+          style={{
+            color: latestWaistCircumference ? "var(--text-h)" : "var(--text-muted)",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {latestWaistCircumference
+            ? `${latestWaistCircumference.value} ${latestWaistCircumference.unit || "cm"}`
+            : "No waist logged"}
+        </span>
+        <button
+          aria-label="Add waist circumference"
+          onClick={(event) => {
+            event.stopPropagation();
+            setWaistPickerOpen(true);
           }}
           style={{
             alignItems: "center",
@@ -7485,6 +7631,25 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
         />
       )}
 
+      {waistSheetOpen && (
+        <BodyWeightSheet
+          accentColor="#7c3aed"
+          chartSettingsStorageKey="waistCircumferenceChartSettings"
+          entries={waistCircumferenceEntries}
+          entryValueKey="value"
+          icon={Ruler}
+          measurementName="Waist circumference"
+          onClose={() => {
+            setWaistSheetOpen(false);
+            setWaistPickerRequest(null);
+          }}
+          onDelete={removeWaistCircumference}
+          onRequestWeightPicker={setWaistPickerRequest}
+          onSave={saveWaistCircumference}
+          unit="cm"
+        />
+      )}
+
       <WeightPickerModal
         increment={0.1}
         isOpen={weightPickerOpen || Boolean(weightPickerRequest)}
@@ -7504,6 +7669,28 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
         range={50}
         title="Select body weight"
         value={weightPickerRequest?.value ?? latestBodyWeight?.weight ?? ""}
+        zIndex={2350}
+      />
+
+      <WeightPickerModal
+        increment={0.5}
+        isOpen={waistPickerOpen || Boolean(waistPickerRequest)}
+        onClose={() => {
+          setWaistPickerOpen(false);
+          setWaistPickerRequest(null);
+        }}
+        onSelect={(value) => {
+          if (waistPickerRequest) {
+            waistPickerRequest.onSelect(value);
+            setWaistPickerRequest(null);
+            return;
+          }
+
+          saveWaistCircumference(selectedDate, value);
+        }}
+        range={20}
+        title="Select waist circumference"
+        value={waistPickerRequest?.value ?? latestWaistCircumference?.value ?? 90}
         zIndex={2350}
       />
 

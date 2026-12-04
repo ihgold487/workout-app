@@ -157,7 +157,7 @@ import {
 import { saveNutritionCompatibilityEntries } from "./storage/nutritionCompatibilityStorage";
 import { findNutritionEntriesMissingFrom } from "./storage/nutritionIntegrity";
 import { getNormalizedCloudSummary } from "./sync/normalizedCloudSummary";
-import { downloadBodyWeightEntries } from "./sync/bodyMeasurementCloudSync";
+import { downloadBodyMeasurementEntries } from "./sync/bodyMeasurementCloudSync";
 import { downloadNutritionTargets } from "./sync/nutritionTargetCloudSync";
 import {
   isRemoteWriteAllowed,
@@ -745,6 +745,7 @@ const NUTRITION_SYNC_MAX_WAIT_MS = 5 * 60 * 1000;
 const PENDING_SYNC_MAX_AGE_MS = 60 * 60 * 1000;
 const PENDING_SYNC_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const BODY_WEIGHT_LOG_KEY = "bodyWeightLogEntries";
+const WAIST_CIRCUMFERENCE_LOG_KEY = "waistCircumferenceLogEntries";
 const DAILY_CALORIE_GOAL_KEY = "dailyCalorieGoal";
 const DAILY_CALORIE_GOAL_HISTORY_KEY = "dailyCalorieGoalHistory";
 
@@ -778,12 +779,20 @@ function saveLocalArray(key, entries) {
   return saveNutritionCompatibilityEntries(key, entries);
 }
 
-function preservePendingNutritionSupportChanges(bodyWeights, targets, pendingItems) {
+function preservePendingNutritionSupportChanges(
+  bodyWeights,
+  waistCircumferences,
+  targets,
+  pendingItems
+) {
   const bodyWeightsByDate = new Map(
     (bodyWeights || []).map((entry) => [entry.date, entry])
   );
   const targetsByDate = new Map(
     (targets || []).map((target) => [target.date, target])
+  );
+  const waistCircumferencesByDate = new Map(
+    (waistCircumferences || []).map((entry) => [entry.date, entry])
   );
 
   pendingItems.forEach((item) => {
@@ -791,6 +800,13 @@ function preservePendingNutritionSupportChanges(bodyWeights, targets, pendingIte
       bodyWeightsByDate.delete(item.entryDate);
     } else if (item.operation === "body-weight-upsert" && item.entry?.date) {
       bodyWeightsByDate.set(item.entry.date, item.entry);
+    } else if (item.operation === "waist-circumference-delete") {
+      waistCircumferencesByDate.delete(item.entryDate);
+    } else if (
+      item.operation === "waist-circumference-upsert" &&
+      item.entry?.date
+    ) {
+      waistCircumferencesByDate.set(item.entry.date, item.entry);
     } else if (
       item.operation === "nutrition-target-upsert" &&
       item.target?.date
@@ -801,6 +817,9 @@ function preservePendingNutritionSupportChanges(bodyWeights, targets, pendingIte
 
   return {
     bodyWeights: [...bodyWeightsByDate.values()].sort((a, b) =>
+      String(a.date).localeCompare(String(b.date))
+    ),
+    waistCircumferences: [...waistCircumferencesByDate.values()].sort((a, b) =>
       String(a.date).localeCompare(String(b.date))
     ),
     targets: [...targetsByDate.values()].sort((a, b) =>
@@ -3460,6 +3479,58 @@ function buildBodyWeightTrendContext(bodyWeightEntries = [], plans = []) {
   };
 }
 
+function getWaistCircumferenceEntryValue(entry) {
+  const parsed = Number.parseFloat(
+    String(entry?.value ?? entry?.waist_value ?? "")
+  );
+
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function getLatestMeasurementEntry(entries = []) {
+  return [...entries]
+    .filter((entry) => getBodyWeightEntryTime(entry) > 0)
+    .sort((left, right) => getBodyWeightEntryTime(right) - getBodyWeightEntryTime(left))[0] || null;
+}
+
+function buildCurrentBodyMeasurementsContext(
+  bodyWeightEntries = [],
+  waistCircumferenceEntries = []
+) {
+  const latestWeight = getLatestMeasurementEntry(bodyWeightEntries);
+  const latestWaistCircumference = getLatestMeasurementEntry(
+    waistCircumferenceEntries
+  );
+  const weightValue = getBodyWeightEntryValue(latestWeight);
+  const waistValue = getWaistCircumferenceEntryValue(latestWaistCircumference);
+
+  return {
+    latestBodyWeight:
+      latestWeight && weightValue != null
+        ? {
+            measuredOn: latestWeight.date || latestWeight.measured_at || null,
+            measurementType: "bodyWeight",
+            unit: getBodyWeightEntryUnit(latestWeight),
+            value: formatBodyWeightTrendValue(weightValue),
+          }
+        : null,
+    latestWaistCircumference:
+      latestWaistCircumference && waistValue != null
+        ? {
+            measuredOn:
+              latestWaistCircumference.date ||
+              latestWaistCircumference.measured_at ||
+              null,
+            measurementMethod: null,
+            measurementType: "waistCircumference",
+            unit: latestWaistCircumference.unit ||
+              latestWaistCircumference.waist_unit || "cm",
+            value: formatBodyWeightTrendValue(waistValue),
+          }
+        : null,
+  };
+}
+
 function parseNutritionNumber(value) {
   const parsed = Number.parseFloat(String(value ?? "").replace(/^\+/, ""));
 
@@ -3757,6 +3828,7 @@ function buildTargetGenerationProfile() {
 function buildAiPlanContext({
   athleteProfile = null,
   bodyWeightEntries = [],
+  waistCircumferenceEntries = [],
   calorieGoal = 0,
   calorieGoalHistory = [],
   exerciseLibrary = [],
@@ -3787,6 +3859,10 @@ function buildAiPlanContext({
     completedWorkoutRows
   );
   const bodyWeightTrend = buildBodyWeightTrendContext(bodyWeightEntries, plans);
+  const bodyMeasurements = buildCurrentBodyMeasurementsContext(
+    bodyWeightEntries,
+    waistCircumferenceEntries
+  );
   const nutritionTrend = buildNutritionTrendContext({
     calorieGoal,
     calorieGoalHistory,
@@ -3854,11 +3930,11 @@ function buildAiPlanContext({
   return {
     app: "workout-app",
     appVersion: APP_VERSION,
-    contextSchema: "workout-app.ai-plan-context.v3",
+    contextSchema: "workout-app.ai-plan-context.v4",
     draftInstructions: buildAiPlanDraftInstructions(),
     exportedAt: new Date().toISOString(),
     prompt:
-      "Use this attached workout-app AI context to evaluate my recent progress and design my next training plan. Preserve the selected athleteProfile.longTermGoals while using planningRequest and the evidence to choose the appropriate emphasis for only the next block; do not create a speculative multi-block roadmap. Use explicit priorities to determine which adaptations deserve emphasis, then use performance, volume, adherence, fatigue, recovery, exercise exposure, body-weight, and nutrition evidence to choose the training dose and method. A high priority does not automatically require more volume, and an empty currentPriorities array does not erase long-term goals or available history. Apply planningRequest.benchmarkFamilyGuidance: family emphasis describes the desired adaptation, while benchmark exercises are measurement instruments rather than automatic programming priorities. Respect fixed benchmark preferences and use judgment within a family when the preference is AI decides. Keep trends for different exercises separate even when they share a family. First discuss your proposed plan with me in normal conversational form and revise it based on our discussion. Do not create the final importable JSON until I explicitly tell you to finalize the plan. Use previousPlanAIContext to evaluate prior AI plan hypotheses, rationale, and watchNext items against the observed training data. Use weeklyMuscleVolumeSummary, benchmarkRepRangeTrends, performanceDropOffSummaries, prescriptionAdherenceSummaries.rows when prescriptionAdherenceSummaries.available is true, targetSelectionSummaries, blockOutcomeSummaries, and workoutDurationSummary as primary derived metrics before falling back to raw completedSetRows or completedWorkoutRows. Use targetGenerationProfile to distinguish plan-level progression from the app's dynamic target-level progression and realized performance. An unchanged RIR prescription does not imply an unchanged workload: progress-goal targets may still pursue automatic e1RM progression. Avoid accidentally compounding that built-in progression with large concurrent increases in effort or volume, especially when lowering RIR. Prescribe the training intent—sets, rep targets or ranges, RIR, rest, and weekly progression—and allow the app to generate dynamic target weights unless a specific reason requires an override. Assess benchmark peak e1RM and within-exercise performance together: do not call progress merely because best e1RM rises when later-set performance, RIR, adherence, or target-selection behavior indicates greater fatigue. Interpret target-selection direction, magnitude, week-to-week changes, and set position alongside actual performance, RIR, adherence, and performance drop-off; do not assume lower selections are failure or higher selections are success. When target-selection data is available, distinguish the athlete's pre-set decision from the actual result: use suggested target to selected target to evaluate target choice or autoregulation, and selected target to actual result to evaluate execution or performance. Do not infer the athlete's intended choice from actual performance. Target selection rows exist only for explicit choices, so missing selection data must not be treated as acceptance of the suggestion. Analyze workout durations according to draftInstructions.workoutDurationAnalysisConvention, and use them with planningRequest.workoutDuration to estimate each proposed workout independently and keep it within the requested range. In benchmarkRepRangeTrends, prefer recentWindow and recentRirFilteredWindow over lifetime first-to-latest changes when judging current progress. Use recentPlanExposure to identify exercises with long continuous programming exposure that may be candidates for rotation. Prescribe exercises only from activeExercises exactly as described in draftInstructions.exerciseSelectionConvention. The app requires numeric upper-bound reps and supports optional numeric minimumReps on both sets and weeklyPrescriptions as described in draftInstructions.repPrescriptionConvention. Respect planningRequest.supersets and encode any selected supersets using exercise.supersetGroup exactly as described in draftInstructions.supersetConvention. Respect planningRequest.dropSets and encode default or weekly drop-set counts exactly as described in draftInstructions.dropSetConvention. Analyze completed drop sets according to draftInstructions.dropSetAnalysisConvention. You may prescribe restSeconds at the exercise, set, or weekly-prescription level when rest interval changes would benefit strength, hypertrophy, fatigue management, or workout duration. Weekly prescriptions may use distinct dropSets and restSeconds values for a deload week, and the app will preserve them. When I explicitly approve finalization, create the draft as a .json file named workout-ai-plan-draft.json when possible. The file must contain only valid JSON using draftInstructions.importSchema so it can be imported into the app. Put explanation in the optional analysis object.",
+      "Use this attached workout-app AI context to evaluate my recent progress and design my next training plan. Preserve the selected athleteProfile.longTermGoals while using planningRequest and the evidence to choose the appropriate emphasis for only the next block; do not create a speculative multi-block roadmap. Use explicit priorities to determine which adaptations deserve emphasis, then use performance, volume, adherence, fatigue, recovery, exercise exposure, body-weight, waist-circumference, and nutrition evidence to choose the training dose and method. `bodyMeasurements` holds the latest recorded body-weight and waist-circumference measurements; a null measurement means none was available, and a null waist measurementMethod must not be guessed. A high priority does not automatically require more volume, and an empty currentPriorities array does not erase long-term goals or available history. Apply planningRequest.benchmarkFamilyGuidance: family emphasis describes the desired adaptation, while benchmark exercises are measurement instruments rather than automatic programming priorities. Respect fixed benchmark preferences and use judgment within a family when the preference is AI decides. Keep trends for different exercises separate even when they share a family. First discuss your proposed plan with me in normal conversational form and revise it based on our discussion. Do not create the final importable JSON until I explicitly tell you to finalize the plan. Use previousPlanAIContext to evaluate prior AI plan hypotheses, rationale, and watchNext items against the observed training data. Use weeklyMuscleVolumeSummary, benchmarkRepRangeTrends, performanceDropOffSummaries, prescriptionAdherenceSummaries.rows when prescriptionAdherenceSummaries.available is true, targetSelectionSummaries, blockOutcomeSummaries, and workoutDurationSummary as primary derived metrics before falling back to raw completedSetRows or completedWorkoutRows. Use targetGenerationProfile to distinguish plan-level progression from the app's dynamic target-level progression and realized performance. An unchanged RIR prescription does not imply an unchanged workload: progress-goal targets may still pursue automatic e1RM progression. Avoid accidentally compounding that built-in progression with large concurrent increases in effort or volume, especially when lowering RIR. Prescribe the training intent—sets, rep targets or ranges, RIR, rest, and weekly progression—and allow the app to generate dynamic target weights unless a specific reason requires an override. Assess benchmark peak e1RM and within-exercise performance together: do not call progress merely because best e1RM rises when later-set performance, RIR, adherence, or target-selection behavior indicates greater fatigue. Interpret target-selection direction, magnitude, week-to-week changes, and set position alongside actual performance, RIR, adherence, and performance drop-off; do not assume lower selections are failure or higher selections are success. When target-selection data is available, distinguish the athlete's pre-set decision from the actual result: use suggested target to selected target to evaluate target choice or autoregulation, and selected target to actual result to evaluate execution or performance. Do not infer the athlete's intended choice from actual performance. Target selection rows exist only for explicit choices, so missing selection data must not be treated as acceptance of the suggestion. Analyze workout durations according to draftInstructions.workoutDurationAnalysisConvention, and use them with planningRequest.workoutDuration to estimate each proposed workout independently and keep it within the requested range. In benchmarkRepRangeTrends, prefer recentWindow and recentRirFilteredWindow over lifetime first-to-latest changes when judging current progress. Use recentPlanExposure to identify exercises with long continuous programming exposure that may be candidates for rotation. Prescribe exercises only from activeExercises exactly as described in draftInstructions.exerciseSelectionConvention. The app requires numeric upper-bound reps and supports optional numeric minimumReps on both sets and weeklyPrescriptions as described in draftInstructions.repPrescriptionConvention. Respect planningRequest.supersets and encode any selected supersets using exercise.supersetGroup exactly as described in draftInstructions.supersetConvention. Respect planningRequest.dropSets and encode default or weekly drop-set counts exactly as described in draftInstructions.dropSetAnalysisConvention. Analyze completed drop sets according to draftInstructions.dropSetAnalysisConvention. You may prescribe restSeconds at the exercise, set, or weekly-prescription level when rest interval changes would benefit strength, hypertrophy, fatigue management, or workout duration. Weekly prescriptions may use distinct dropSets and restSeconds values for a deload week, and the app will preserve them. When I explicitly approve finalization, create the draft as a .json file named workout-ai-plan-draft.json when possible. The file must contain only valid JSON using draftInstructions.importSchema so it can be imported into the app. Put explanation in the optional analysis object.",
     summary: {
       activeExerciseCount: activeExercises.length,
       activePlanCount: activePlanIds.length,
@@ -3879,6 +3955,7 @@ function buildAiPlanContext({
       workoutCount: history.length,
     },
     bodyWeightTrend,
+    bodyMeasurements,
     nutritionTrend,
     athleteProfile,
     planningRequest,
@@ -3922,7 +3999,7 @@ function getAiPlanPrompt(context) {
     "First discuss the proposed plan with me in normal conversational form and revise it based on our discussion.",
     "Do not create the final importable JSON until I explicitly tell you to finalize the plan.",
     "Preserve athleteProfile.longTermGoals across blocks. Use planningRequest and current evidence to choose the emphasis for only the next block; do not create a speculative multi-block roadmap.",
-    "Use explicit priorities to determine which adaptations deserve emphasis, then use historical performance, volume, adherence, fatigue, recovery, exercise exposure, body-weight, and nutrition evidence to determine the appropriate training dose and method. Do not treat a high priority as an automatic instruction to increase volume, and do not treat an empty currentPriorities array as an instruction to ignore long-term goals or available history.",
+    "Use explicit priorities to determine which adaptations deserve emphasis, then use historical performance, volume, adherence, fatigue, recovery, exercise exposure, body-weight, waist-circumference, and nutrition evidence to determine the appropriate training dose and method. Use bodyMeasurements for the latest recorded values; do not infer a waist measurement method when it is null. Do not treat a high priority as an automatic instruction to increase volume, and do not treat an empty currentPriorities array as an instruction to ignore long-term goals or available history.",
     "Use planningRequest.benchmarkFamilyGuidance to distinguish adaptation emphasis from measurement. A benchmark exercise provides an exercise-specific longitudinal strength signal; its benchmark status alone does not make it a current priority. Respect fixed benchmark preferences, and when a family says AI decides, choose among configured family benchmarks based on history and plan intent. Do not treat e1RM values from different exercises in one family as directly interchangeable.",
     "Follow planningGuidancePrecedence when fields conflict. Treat explicit user constraints as requirements and AI-decides fields as permission to use your judgment.",
     "Prescribe exercises only from activeExercises, matching both name and equipment, as described in draftInstructions.exerciseSelectionConvention. Exercises found only in history or previous plans are evidence, not available exercise choices.",
@@ -5777,18 +5854,23 @@ export default function App() {
         // Body weight and calorie targets are small domains. Reconcile them
         // only at cold startup/login, after their queued writes are flushed.
         if (nutritionStartupHydratedUserRef.current !== userId) {
-          const [bodyWeights, calorieTargets] = await Promise.all([
-            downloadBodyWeightEntries(authSession),
+          const [bodyMeasurements, calorieTargets] = await Promise.all([
+            downloadBodyMeasurementEntries(authSession),
             downloadNutritionTargets(authSession),
           ]);
           const pendingItems = await getNutritionOutbox(userId);
           const preserved = preservePendingNutritionSupportChanges(
-            bodyWeights,
+            bodyMeasurements.bodyWeightEntries,
+            bodyMeasurements.waistCircumferenceEntries,
             calorieTargets,
             pendingItems
           );
 
           saveLocalArray(BODY_WEIGHT_LOG_KEY, preserved.bodyWeights);
+          saveLocalArray(
+            WAIST_CIRCUMFERENCE_LOG_KEY,
+            preserved.waistCircumferences
+          );
           saveLocalArray(
             getDailyCalorieGoalHistoryStorageKey(userId),
             preserved.targets
@@ -6070,18 +6152,23 @@ export default function App() {
       if (pull) {
         setCalendarNutritionEntries(result.entries);
         saveLocalArray(getNutritionLogStorageKey(userId), result.entries);
-        const [bodyWeights, calorieTargets] = await Promise.all([
-          downloadBodyWeightEntries(authSession),
+        const [bodyMeasurements, calorieTargets] = await Promise.all([
+          downloadBodyMeasurementEntries(authSession),
           downloadNutritionTargets(authSession),
         ]);
         const pendingItems = await getNutritionOutbox(userId);
         const preserved = preservePendingNutritionSupportChanges(
-          bodyWeights,
+          bodyMeasurements.bodyWeightEntries,
+          bodyMeasurements.waistCircumferenceEntries,
           calorieTargets,
           pendingItems
         );
 
         saveLocalArray(BODY_WEIGHT_LOG_KEY, preserved.bodyWeights);
+        saveLocalArray(
+          WAIST_CIRCUMFERENCE_LOG_KEY,
+          preserved.waistCircumferences
+        );
         saveLocalArray(
           getDailyCalorieGoalHistoryStorageKey(userId),
           preserved.targets
@@ -7591,6 +7678,7 @@ export default function App() {
     return buildAiPlanContext({
       athleteProfile: aiPlanningContext.athleteProfile || null,
       bodyWeightEntries: localBodyWeightEntries,
+      waistCircumferenceEntries: readLocalArray(WAIST_CIRCUMFERENCE_LOG_KEY),
       calorieGoal,
       calorieGoalHistory,
       exerciseLibrary,
@@ -14508,6 +14596,7 @@ export default function App() {
         />
         {selectedCardioWorkoutLog && (
           <CompletedCardioWorkoutSheet
+            bodyWeightEntries={localBodyWeightEntries}
             onClose={() => setSelectedCardioWorkoutLog(null)}
             workout={selectedCardioWorkoutLog}
           />

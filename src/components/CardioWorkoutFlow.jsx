@@ -32,6 +32,7 @@ import {
   getCardioWorkoutFormatLabel,
   getCardioWorkoutSummary,
   getDefaultCardioWorkoutName,
+  getLatestBodyWeightMeasurement,
   formatCardioDuration,
   metersToFeet,
   metersPerSecondToMph,
@@ -3232,7 +3233,12 @@ function CardioWorkoutSession({
   );
 }
 
-export function CompletedCardioWorkoutSheet({ onClose, workout, zIndex = 2200 }) {
+export function CompletedCardioWorkoutSheet({
+  bodyWeightEntries = [],
+  onClose,
+  workout,
+  zIndex = 2200,
+}) {
   const [exportStatus, setExportStatus] = useState("");
   const [isExporting, setIsExporting] = useState(false);
 
@@ -3248,7 +3254,11 @@ export function CompletedCardioWorkoutSheet({ onClose, workout, zIndex = 2200 })
     try {
       const result = await exportJsonFile({
         fileName: getCardioWorkoutExportFilename(workout),
-        payload: createCardioWorkoutExport(workout),
+        payload: createCardioWorkoutExport(workout, new Date(), {
+          latestBodyWeightMeasurement: getLatestBodyWeightMeasurement(
+            bodyWeightEntries
+          ),
+        }),
         title: "Export cardio workout JSON",
       });
       setExportStatus(

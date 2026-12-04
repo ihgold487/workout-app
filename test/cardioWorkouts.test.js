@@ -7,6 +7,7 @@ import {
   createCardioCompletionDefaults,
   createCardioWorkoutLog,
   getCardioWorkoutExportFilename,
+  getLatestBodyWeightMeasurement,
   createCardioWorkoutSegments,
   getCardioExercises,
   getCardioIntervalTimerState,
@@ -420,10 +421,31 @@ test("creates a portable JSON export envelope for a completed cardio workout", (
   assert.deepEqual(exported, {
     exportedAt: "2026-12-01T18:00:00.000Z",
     format: "workout-app.completed-cardio-workout",
-    formatVersion: 2,
+    formatVersion: 3,
     workout,
   });
   assert.equal(getCardioWorkoutExportFilename(workout), "2026-12-01-interval-run.json");
+});
+
+test("adds the latest available body-weight measurement to a cardio export", () => {
+  const latestBodyWeightMeasurement = getLatestBodyWeightMeasurement([
+    { date: "2026-11-28", unit: "lb", weight: 169.4 },
+    { date: "2026-12-01", unit: "lb", weight: 168.8 },
+  ]);
+  const exported = createCardioWorkoutExport(
+    { id: "log-2" },
+    new Date("2026-12-01T18:00:00.000Z"),
+    { latestBodyWeightMeasurement }
+  );
+
+  assert.deepEqual(exported.bodyMeasurements, {
+    latestBodyWeight: {
+      measuredOn: "2026-12-01",
+      measurementType: "bodyWeight",
+      unit: "lb",
+      value: 168.8,
+    },
+  });
 });
 
 test("persists cardio summary metrics in canonical units and creates phase segments", () => {

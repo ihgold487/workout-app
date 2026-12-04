@@ -573,14 +573,47 @@ export function getDefaultCardioWorkoutName(exercise, format) {
   return `${exercise?.name || "Cardio"} ${getCardioWorkoutFormatLabel(format)}`;
 }
 
-export function createCardioWorkoutExport(workout, exportedAt = new Date()) {
+export function getLatestBodyWeightMeasurement(entries = []) {
+  const latest = [...entries]
+    .filter((entry) => {
+      const value = Number(entry?.weight ?? entry?.body_weight_value);
+      return Boolean(entry?.date || entry?.measured_at) && Number.isFinite(value) && value > 0;
+    })
+    .sort((left, right) => {
+      const leftTime = Date.parse(left.date || left.measured_at);
+      const rightTime = Date.parse(right.date || right.measured_at);
+      return rightTime - leftTime;
+    })[0];
+
+  if (!latest) return null;
+
+  return {
+    measuredOn: latest.date || latest.measured_at,
+    measurementType: "bodyWeight",
+    unit: latest.unit || latest.body_weight_unit || "lb",
+    value: Number(latest.weight ?? latest.body_weight_value),
+  };
+}
+
+export function createCardioWorkoutExport(
+  workout,
+  exportedAt = new Date(),
+  { latestBodyWeightMeasurement = null } = {}
+) {
   return {
     exportedAt: exportedAt.toISOString(),
     format: "workout-app.completed-cardio-workout",
-    // Version two adds optional actual timing, structured feedback, recovery
-    // posture, and acquisition metadata. Version-one records remain valid:
-    // their fields are simply absent from this envelope.
-    formatVersion: 2,
+    // Version three adds the optional latest body-weight context available
+    // when the file is exported. Version-one and version-two records remain
+    // valid: their fields are simply absent from this envelope.
+    formatVersion: 3,
+    ...(latestBodyWeightMeasurement
+      ? {
+          bodyMeasurements: {
+            latestBodyWeight: latestBodyWeightMeasurement,
+          },
+        }
+      : {}),
     workout: structuredClone(workout),
   };
 }
