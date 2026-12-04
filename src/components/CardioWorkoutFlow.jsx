@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, ArrowLeft, Check, ChevronLeft, Download, HeartPulse, Pause, Pencil, Play, RefreshCw, RotateCcw, Save, SkipBack, SkipForward, SlidersHorizontal, Square, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ChevronLeft, Download, HeartPulse, Pause, Pencil, Play, RefreshCw, RotateCcw, Save, SkipBack, SkipForward, SlidersHorizontal, Timer, Trash2, X } from "lucide-react";
 import coolDownPhaseIcon from "../assets/cardio-phase-icons/CoolDown.png";
 import recoveryPhaseIcon from "../assets/cardio-phase-icons/Recovery.png";
 import restPhaseIcon from "../assets/cardio-phase-icons/Rest.png";
@@ -318,7 +318,7 @@ function formatSpotifyPlaybackTime(milliseconds) {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
-function CardioSpotifyTrackProgress({ spotifyState }) {
+function CardioSpotifyTrackProgress({ compact = false, spotifyState }) {
   const [now, setNow] = useState(() => Date.now());
   const duration = Number(spotifyState?.trackDurationMs);
   const position = Number(spotifyState?.playbackPositionMs);
@@ -348,18 +348,26 @@ function CardioSpotifyTrackProgress({ spotifyState }) {
       aria-valuemin={0}
       aria-valuenow={Math.round(elapsed)}
       role="progressbar"
-      style={{ alignItems: "center", display: "flex", gap: "7px", minWidth: 0, width: "100%" }}
+      style={{
+        alignItems: "center",
+        display: "flex",
+        gap: compact ? 0 : "7px",
+        minWidth: 0,
+        width: "100%",
+      }}
     >
-      <span style={{ color: "var(--text-muted)", fontSize: "10px", fontVariantNumeric: "tabular-nums" }}>
-        {formatSpotifyPlaybackTime(elapsed)}
-      </span>
+      {!compact && (
+        <span style={{ color: "var(--text-muted)", fontSize: "10px", fontVariantNumeric: "tabular-nums" }}>
+          {formatSpotifyPlaybackTime(elapsed)}
+        </span>
+      )}
       <span
         aria-hidden="true"
         style={{
           background: "color-mix(in srgb, #1db954 22%, var(--surface-muted))",
           borderRadius: "999px",
           display: "block",
-          height: "4px",
+          height: compact ? "2px" : "4px",
           minWidth: 0,
           overflow: "hidden",
           width: "100%",
@@ -376,9 +384,11 @@ function CardioSpotifyTrackProgress({ spotifyState }) {
           }}
         />
       </span>
-      <span style={{ color: "var(--text-muted)", fontSize: "10px", fontVariantNumeric: "tabular-nums" }}>
-        {formatSpotifyPlaybackTime(duration)}
-      </span>
+      {!compact && (
+        <span style={{ color: "var(--text-muted)", fontSize: "10px", fontVariantNumeric: "tabular-nums" }}>
+          {formatSpotifyPlaybackTime(duration)}
+        </span>
+      )}
     </div>
   );
 }
@@ -425,6 +435,40 @@ function CardioSpotifyExpandedControls({ busy, onPlayback, onSkip, spotifyState 
       </div>
       <CardioSpotifyTrackProgress spotifyState={spotifyState} />
     </div>
+  );
+}
+
+function CardioPhaseActivityDescription({ children }) {
+  const descriptionRef = useRef(null);
+
+  useEffect(() => {
+    const description = descriptionRef.current;
+    if (!description) return undefined;
+
+    const fitDescription = () => {
+      const maximumFontSize = 18;
+      const minimumFontSize = 13;
+      let fontSize = maximumFontSize;
+
+      description.style.fontSize = `${fontSize}px`;
+      while (fontSize > minimumFontSize && description.scrollWidth > description.clientWidth) {
+        fontSize -= 1;
+        description.style.fontSize = `${fontSize}px`;
+      }
+    };
+
+    fitDescription();
+    if (typeof ResizeObserver === "undefined") return undefined;
+
+    const observer = new ResizeObserver(fitDescription);
+    observer.observe(description);
+    return () => observer.disconnect();
+  }, [children]);
+
+  return (
+    <strong className="cardio-workout-timer__activity-value" ref={descriptionRef}>
+      {children}
+    </strong>
   );
 }
 
@@ -2315,13 +2359,6 @@ function CardioWorkoutSession({
     : intervalPhase
       ? `${intervalPhase.label} timer`
       : "Interval timer";
-  const intervalTimerDetail = intervalTimerState.completed
-    ? "Prescription complete"
-    : intervalPhase?.index
-      ? `Round ${intervalPhase.index}`
-      : intervalPhase
-        ? `Phase ${intervalTimerState.phaseIndex + 1}`
-        : "No phase timings";
   const intervalTimerColor = intervalPhase?.color || "var(--text-muted)";
   const currentActivity = formatCurrentCardioActivity(intervalPhase, targetMode);
   const prescribedDuration = formatCardioDuration(
@@ -2344,6 +2381,11 @@ function CardioWorkoutSession({
         ? "#1db954"
         : "var(--text-muted)";
   const canUseSpotifyPlayback = canUseNativeSpotifyPlayback();
+  const workoutTimerLabel = timerStatus === "running"
+    ? "Running"
+    : timerStatus === "paused"
+      ? "Paused"
+      : "Stopped";
   const liveHeartRateEndAt = new Date(
     new Date(startedAt).getTime() + elapsedTimerSeconds * 1000
   ).toISOString();
@@ -2644,6 +2686,8 @@ function CardioWorkoutSession({
         style={{
           background: "var(--surface)",
           borderBottom: "1px solid var(--border)",
+          display: "flex",
+          flexDirection: "column",
           margin: "-20px -20px 0",
           padding: "20px",
           position: "sticky",
@@ -2656,11 +2700,10 @@ function CardioWorkoutSession({
             alignItems: "center",
             display: "grid",
             gap: "6px",
-            gridTemplateColumns: canUseSpotifyPlayback
-              ? "32px minmax(0, 1fr) 44px 44px"
-              : "32px minmax(0, 1fr) 44px",
+            gridTemplateColumns: "32px minmax(0, 1fr) 44px",
             justifyItems: "center",
             marginInline: "-8px",
+            order: 3,
           }}
         >
           <span />
@@ -2707,51 +2750,6 @@ function CardioWorkoutSession({
               {template.name}
             </span>
           </button>
-          {canUseSpotifyPlayback && (
-            <button
-              aria-expanded={spotifyControlsOpen}
-              aria-label={`${spotifyCompactLabel}. ${
-                spotifyControlsOpen
-                  ? "Collapse Spotify controls"
-                  : "Show Spotify controls"
-              }`}
-              onClick={() => setSpotifyControlsOpen((current) => !current)}
-              title={spotifyCompactLabel}
-              type="button"
-              style={{
-                alignItems: "center",
-                background: spotifyControlsOpen
-                  ? "color-mix(in srgb, #1db954 12%, var(--surface-raised))"
-                  : "var(--surface-raised)",
-                border: "1px solid var(--border)",
-                borderRadius: "999px",
-                color: "var(--text)",
-                display: "inline-flex",
-                height: "44px",
-                justifyContent: "center",
-                padding: 0,
-                position: "relative",
-                width: "44px",
-              }}
-            >
-              <span style={{ display: "inline-flex", height: "21px", position: "relative", width: "21px" }}>
-                <SpotifyIcon size={21} />
-                <span
-                  aria-hidden="true"
-                  style={{
-                    background: spotifyStatusColor,
-                    border: "2px solid var(--surface-raised)",
-                    borderRadius: "999px",
-                    bottom: "-3px",
-                    height: "8px",
-                    position: "absolute",
-                    right: "-3px",
-                    width: "8px",
-                  }}
-                />
-              </span>
-            </button>
-          )}
           <button
             aria-label={`Open workout controls: ${template.name}`}
             onClick={() => setWorkoutControlsOpen(true)}
@@ -2778,6 +2776,7 @@ function CardioWorkoutSession({
             color: "var(--text-muted)",
             fontSize: "12px",
             marginTop: "6px",
+            order: 4,
             textAlign: "center",
           }}
         >
@@ -2787,13 +2786,306 @@ function CardioWorkoutSession({
             prescribedDuration ? `${prescribedDuration} prescribed` : null,
           ].filter(Boolean).join(" · ")}
         </div>
+        <div
+            style={{
+              alignItems: "center",
+              display: "flex",
+              gap: "6px",
+              justifyContent: "center",
+              marginTop: "10px",
+              order: 1,
+            }}
+          >
+            <div
+              aria-label="Workout timer controls"
+              style={{
+                alignItems: "center",
+                background: timerStatus === "paused"
+                  ? "color-mix(in srgb, var(--accent) 14%, var(--surface-raised))"
+                  : timerStatus === "running"
+                    ? "var(--warning-bg, rgba(255, 193, 7, .18))"
+                    : "var(--surface-raised)",
+                border: timerStatus === "paused"
+                  ? "1px solid var(--accent)"
+                  : timerStatus === "running"
+                    ? "1px solid #d6a100"
+                    : "1px solid var(--border)",
+                borderRadius: "999px",
+                color: "var(--text)",
+                display: "inline-flex",
+                minHeight: "44px",
+                overflow: "hidden",
+                padding: "2px",
+              }}
+            >
+              <div
+                aria-label={`${workoutTimerLabel}, ${formatWorkoutTimer(elapsedTimerSeconds)}`}
+                style={{
+                  alignItems: "center",
+                  display: "inline-flex",
+                  fontSize: "13px",
+                  fontWeight: 700,
+                  gap: "6px",
+                  minHeight: "40px",
+                  padding: "3px 5px",
+                }}
+              >
+                <Timer aria-hidden="true" size={21} strokeWidth={2.25} />
+                <span
+                  style={{
+                    display: "grid",
+                    lineHeight: 1.05,
+                    minWidth: "45px",
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: "10px",
+                      fontWeight: 800,
+                      letterSpacing: ".02em",
+                      textTransform: "uppercase",
+                    }}
+                  >
+                    {workoutTimerLabel}
+                  </span>
+                  <span style={{ fontSize: "13px", fontVariantNumeric: "tabular-nums" }}>
+                    {formatWorkoutTimer(elapsedTimerSeconds)}
+                  </span>
+                </span>
+              </div>
+              <button
+                aria-label={timerStatus === "running" ? "Pause workout timer" : "Resume workout timer"}
+                onClick={() => {
+                  if (timerStatus === "running") {
+                    pauseOrStopTimer("paused");
+                  } else if (timerStatus === "paused") {
+                    resumeTimer();
+                  } else {
+                    restartTimer();
+                  }
+                }}
+                style={{
+                  alignItems: "center",
+                  background: "transparent",
+                  border: 0,
+                  color: "inherit",
+                  display: "inline-flex",
+                  height: "40px",
+                  justifyContent: "center",
+                  padding: "4px",
+                  width: "40px",
+                }}
+                type="button"
+              >
+                {timerStatus === "running" ? <Pause size={16} /> : <Play size={16} />}
+              </button>
+              <button
+                aria-label="Reset workout timer"
+                onClick={restartTimer}
+                style={{
+                  alignItems: "center",
+                  background: "transparent",
+                  border: 0,
+                  color: "inherit",
+                  display: "inline-flex",
+                  height: "40px",
+                  justifyContent: "center",
+                  padding: "4px",
+                  width: "40px",
+                }}
+                type="button"
+              >
+                <RotateCcw size={15} />
+              </button>
+            </div>
+            {canUseSpotifyPlayback && (
+              <div
+              aria-label="Spotify playback controls"
+              style={{
+                alignItems: "center",
+                background: spotifyControlsOpen
+                  ? "color-mix(in srgb, #1db954 12%, var(--surface-raised))"
+                  : "var(--surface-raised)",
+                border: "1px solid var(--border)",
+                borderRadius: "999px",
+                color: "var(--text)",
+                display: "inline-flex",
+                minHeight: "44px",
+                overflow: "hidden",
+                padding: "2px",
+                position: "relative",
+              }}
+            >
+              <button
+                aria-expanded={spotifyControlsOpen}
+                aria-label={`${spotifyCompactLabel}. ${
+                  spotifyControlsOpen
+                    ? "Collapse Spotify controls"
+                    : "Show Spotify controls"
+                }`}
+                onClick={() => setSpotifyControlsOpen((current) => !current)}
+                style={{
+                  alignItems: "center",
+                  background: "transparent",
+                  border: 0,
+                  color: "inherit",
+                  display: "inline-flex",
+                  height: "40px",
+                  justifyContent: "center",
+                  padding: "4px",
+                  position: "relative",
+                  width: "40px",
+                }}
+                title={spotifyCompactLabel}
+                type="button"
+              >
+                <span
+                  style={{
+                    display: "inline-flex",
+                    height: "21px",
+                    position: "relative",
+                    width: "21px",
+                  }}
+                >
+                  <SpotifyIcon size={21} />
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      background: spotifyStatusColor,
+                      border: "2px solid var(--surface-raised)",
+                      borderRadius: "999px",
+                      bottom: "-3px",
+                      height: "8px",
+                      position: "absolute",
+                      right: "-3px",
+                      width: "8px",
+                    }}
+                  />
+                </span>
+              </button>
+              {!spotifyControlsOpen && (
+                <div
+                  style={{
+                    alignItems: "center",
+                    display: "inline-flex",
+                    gap: "1px",
+                  }}
+                >
+                  <button
+                    aria-label="Previous Spotify track"
+                    disabled={
+                      spotifyBusy ||
+                      !spotifyState.connected ||
+                      !spotifyState.canSkipPrevious
+                    }
+                    onClick={() => void handleSpotifySkip("previous")}
+                    style={{
+                      alignItems: "center",
+                      background: "transparent",
+                      border: 0,
+                      color: "inherit",
+                      display: "inline-flex",
+                      height: "40px",
+                      justifyContent: "center",
+                      opacity:
+                        spotifyBusy ||
+                        !spotifyState.connected ||
+                        !spotifyState.canSkipPrevious
+                          ? 0.38
+                          : 1,
+                      padding: "4px",
+                      width: "40px",
+                    }}
+                    type="button"
+                  >
+                    <SkipBack size={15} />
+                  </button>
+                  <button
+                    aria-label={
+                      spotifyState.connected
+                        ? spotifyState.isPaused
+                          ? "Resume Spotify"
+                          : "Pause Spotify"
+                        : "Connect Spotify"
+                    }
+                    disabled={spotifyBusy}
+                    onClick={() => void handleSpotifyPlayback()}
+                    style={{
+                      alignItems: "center",
+                      background: "transparent",
+                      border: 0,
+                      color: "inherit",
+                      display: "inline-flex",
+                      height: "40px",
+                      justifyContent: "center",
+                      opacity: spotifyBusy ? 0.38 : 1,
+                      padding: "4px",
+                      width: "40px",
+                    }}
+                    type="button"
+                  >
+                    {spotifyState.connected && spotifyState.isPaused === false ? (
+                      <Pause size={16} />
+                    ) : (
+                      <Play size={16} />
+                    )}
+                  </button>
+                  <button
+                    aria-label="Next Spotify track"
+                    disabled={
+                      spotifyBusy ||
+                      !spotifyState.connected ||
+                      !spotifyState.canSkipNext
+                    }
+                    onClick={() => void handleSpotifySkip("next")}
+                    style={{
+                      alignItems: "center",
+                      background: "transparent",
+                      border: 0,
+                      color: "inherit",
+                      display: "inline-flex",
+                      height: "40px",
+                      justifyContent: "center",
+                      opacity:
+                        spotifyBusy ||
+                        !spotifyState.connected ||
+                        !spotifyState.canSkipNext
+                          ? 0.38
+                          : 1,
+                      padding: "4px",
+                      width: "40px",
+                    }}
+                    type="button"
+                  >
+                    <SkipForward size={15} />
+                  </button>
+                </div>
+              )}
+              {!spotifyControlsOpen && (
+                <div
+                  style={{
+                    bottom: "3px",
+                    left: "12px",
+                    pointerEvents: "none",
+                    position: "absolute",
+                    right: "12px",
+                  }}
+                >
+                  <CardioSpotifyTrackProgress compact spotifyState={spotifyState} />
+                </div>
+              )}
+              </div>
+            )}
+          </div>
         {canUseSpotifyPlayback && spotifyControlsOpen && (
-          <CardioSpotifyExpandedControls
-            busy={spotifyBusy}
-            onPlayback={handleSpotifyPlayback}
-            onSkip={handleSpotifySkip}
-            spotifyState={spotifyState}
-          />
+          <div style={{ order: 2 }}>
+            <CardioSpotifyExpandedControls
+              busy={spotifyBusy}
+              onPlayback={handleSpotifyPlayback}
+              onSkip={handleSpotifySkip}
+              spotifyState={spotifyState}
+            />
+          </div>
         )}
       </header>
 
@@ -2806,68 +3098,30 @@ function CardioWorkoutSession({
             workoutFormat={template.format}
           />
           <div className="app-section-card cardio-workout-timer" aria-live="polite">
-            <div className="cardio-workout-timer__displays">
-              <div className="cardio-workout-timer__display">
-                <span>Workout timer</span>
-                <strong>{formatWorkoutTimer(elapsedTimerSeconds)}</strong>
-                <small>
-                  {timerStatus === "running"
-                    ? "Running"
-                    : timerStatus === "paused"
-                      ? "Paused"
-                      : "Stopped"}
-                </small>
-              </div>
-              <div
-                className="cardio-workout-timer__display cardio-workout-timer__interval"
-                style={{ "--interval-phase-color": intervalTimerColor }}
-              >
-                <span>{intervalTimerLabel}</span>
-                <strong>{formatWorkoutTimer(intervalTimerState.remainingSeconds)}</strong>
-                <small>{intervalTimerDetail}</small>
-              </div>
-            </div>
             <div
-              className="cardio-workout-timer__activity"
+              className="cardio-workout-timer__phase"
               style={{ "--interval-phase-color": intervalTimerColor }}
             >
-              <span>Current activity</span>
-              <strong>{currentActivity}</strong>
-            </div>
-            <div className="cardio-workout-timer__controls">
-              {timerStatus === "running" && (
-                <>
-                  <button className="app-secondary-action" onClick={() => pauseOrStopTimer("paused")} type="button">
-                    <Pause size={16} /> Pause
-                  </button>
-                  <button className="app-secondary-action" onClick={() => pauseOrStopTimer("stopped")} type="button">
-                    <Square size={15} /> Stop
-                  </button>
+              <div className="cardio-workout-timer__phase-details">
+                <span>{intervalTimerLabel}</span>
+                <div className="cardio-workout-timer__countdown-row">
+                  <strong>{formatWorkoutTimer(intervalTimerState.remainingSeconds)}</strong>
                   <button
                     className="app-secondary-action"
-                    disabled={!intervalPhase && !intervalTimerState.completed}
+                    disabled={
+                      timerStatus !== "running" ||
+                      (!intervalPhase && !intervalTimerState.completed)
+                    }
                     onClick={advanceToNextPhase}
                     type="button"
                   >
                     <SkipForward size={16} /> Next
                   </button>
-                </>
-              )}
-              {timerStatus === "paused" && (
-                <>
-                  <button className="app-primary-action" onClick={resumeTimer} type="button">
-                    <Play size={16} /> Resume
-                  </button>
-                  <button className="app-secondary-action" onClick={() => pauseOrStopTimer("stopped")} type="button">
-                    <Square size={15} /> Stop
-                  </button>
-                </>
-              )}
-              {timerStatus !== "running" && (
-                <button className="app-secondary-action" onClick={restartTimer} type="button">
-                  <RotateCcw size={16} /> Restart
-                </button>
-              )}
+                </div>
+                <CardioPhaseActivityDescription>
+                  {currentActivity}
+                </CardioPhaseActivityDescription>
+              </div>
             </div>
           </div>
           {canUseNativeExternalHeartRate() && (

@@ -1988,100 +1988,54 @@ code {
 
 .cardio-workout-timer {
   display: grid;
-  gap: 16px;
-}
-
-.cardio-workout-timer__displays {
-  display: grid;
   gap: 12px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.cardio-workout-timer__display {
-  display: grid;
-  gap: 2px;
-}
-
-.cardio-workout-timer__display:not(.cardio-workout-timer__interval) {
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface-muted));
-  border-left: 3px solid var(--accent);
+.cardio-workout-timer__phase {
+  background: color-mix(in srgb, var(--interval-phase-color) 12%, var(--surface-muted));
+  border-left: 3px solid var(--interval-phase-color);
   border-radius: 8px;
   padding: 8px 10px;
 }
 
-.cardio-workout-timer__display > span,
-.cardio-workout-timer__display small {
-  color: var(--text-muted);
-  font-size: 13px;
+.cardio-workout-timer__phase-details {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
 }
 
-.cardio-workout-timer__display strong {
+.cardio-workout-timer__phase-details > span {
+  color: var(--interval-phase-color);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.cardio-workout-timer__countdown-row {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.cardio-workout-timer__countdown-row > strong {
+  color: var(--interval-phase-color);
   font-size: 32px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   line-height: 1;
 }
 
-.cardio-workout-timer__display:not(.cardio-workout-timer__interval) > span,
-.cardio-workout-timer__display:not(.cardio-workout-timer__interval) strong {
-  color: var(--accent);
-}
-
-.cardio-workout-timer__display:not(.cardio-workout-timer__interval) > span {
-  font-weight: 700;
-}
-
-.cardio-workout-timer__interval {
-  background: color-mix(in srgb, var(--interval-phase-color) 12%, var(--surface-muted));
-  border-left: 3px solid var(--interval-phase-color);
-  border-radius: 8px;
-  padding: 8px 10px;
-}
-
-.cardio-workout-timer__interval > span {
+.cardio-workout-timer__activity-value {
   color: var(--interval-phase-color);
-  font-weight: 700;
-}
-
-.cardio-workout-timer__interval strong {
-  color: var(--interval-phase-color);
-}
-
-.cardio-workout-timer__activity {
-  background: color-mix(in srgb, var(--interval-phase-color) 12%, var(--surface-muted));
-  border-left: 3px solid var(--interval-phase-color);
-  border-radius: 8px;
-  display: grid;
-  gap: 2px;
-  padding: 8px 10px;
-}
-
-.cardio-workout-timer__activity > span {
-  color: var(--interval-phase-color);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.cardio-workout-timer__activity strong {
-  color: var(--interval-phase-color);
-  font-size: 22px;
-  font-variant-numeric: tabular-nums;
+  display: block;
+  font-size: 18px;
+  font-variant-numeric: normal;
   letter-spacing: 0;
-  line-height: 1;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.cardio-workout-timer__controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: flex-end;
-}
-
-@media (max-width: 540px) {
-  .cardio-workout-timer__controls {
-    justify-content: flex-start;
-  }
 }
 
 .cardio-preview__content {
