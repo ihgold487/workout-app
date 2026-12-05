@@ -1887,8 +1887,13 @@ code {
 }
 
 .cardio-heart-rate-window {
-  background: color-mix(in srgb, var(--surface-muted) 82%, #c8225e 18%);
-  border: 1px solid color-mix(in srgb, var(--border) 65%, #c8225e 35%);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, #c8225e 16%, var(--surface-raised)),
+    var(--surface-raised) 72%
+  );
+  border: 1px solid color-mix(in srgb, #c8225e 34%, var(--border));
+  border-left: 4px solid #c8225e;
   border-radius: 12px;
   display: grid;
   gap: 10px;

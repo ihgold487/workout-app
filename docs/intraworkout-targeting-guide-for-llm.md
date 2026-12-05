@@ -4,7 +4,7 @@
 
 The LLM prescribes the plan: exercises, weekly set counts, rep targets/ranges, RIR, rest, and deload structure. The app calculates and updates the numeric working-set targets while the workout is being executed.
 
-The LLM should therefore supply stable, coherent prescriptions rather than exact working weights. It should use numeric `reps` as the upper end of a rep range and provide `minimumReps` when the intended lower end is more than two reps below that upper end. For example, prescribe `reps: 12, minimumReps: 8, rir: 3` for an 8–12 @ 3 RIR range.
+The LLM should therefore supply stable, coherent prescriptions rather than exact working weights. It should use numeric `reps` as the upper end and explicitly provide `minimumReps` for every prescription: use the lower end for any range, including a two-repetition range, and use the same value for an intentionally fixed target. For example, prescribe `reps: 12, minimumReps: 8, rir: 3` for an 8–12 @ 3 RIR range.
 
 The app may subsequently adjust the displayed target weight and, during the workout, the target reps. These are execution suggestions; they do not automatically rewrite the LLM's plan prescription.
 
@@ -39,7 +39,7 @@ If a matching set position is absent, the fallback is the best set from that wor
 
 ## Prescribed reps, minimum reps, and RIR
 
-`reps` is the normal upper target. If `minimumReps` is omitted, the app treats `reps - 2` as the lowest acceptable result. The live candidate generators generally explore a compact window around the target (normally ±2 reps), then favor prescriptions closest to the requested reps, RIR, and e1RM.
+`reps` is the normal upper target. `minimumReps` is explicit for all new prescriptions: lower than `reps` for a range and equal to `reps` for an intentionally fixed target. For backward compatibility, importing a legacy AI draft without `minimumReps` materializes `reps - 2` as its lowest acceptable result. The live candidate generators generally explore a compact window around the target (normally ±2 reps), then favor prescriptions closest to the requested reps, RIR, and e1RM.
 
 The prescribed RIR is preserved as the intended RIR for the next working set. A lower actual RIR means the athlete worked harder than prescribed and is treated as a performance/effort miss. A higher actual RIR is not automatically converted into a more aggressive target during the same set transition.
 
@@ -160,7 +160,7 @@ In short: the percentage rule is mostly shared, but the target is exercise- and 
 ## Recommended LLM planning posture
 
 1. Prescribe a clear rep range and RIR that match the phase and exercise intent.
-2. Include `minimumReps` whenever the desired range is wider than two reps below the upper target.
+2. Include `minimumReps` for every prescription: set it to the lower bound for any range and equal to `reps` for an intentionally fixed target.
 3. Keep an exercise's rep/RIR prescription reasonably stable when you want its e1RM history to be comparable.
 4. Use deload RIR, set count, rest, and exercise selection to express the deload's intent; do not attempt to pre-calculate every later-set load.
 5. Treat the app's live targets as execution assistance. Interpret completed actuals, not merely displayed targets, when evaluating the prior plan and designing the next one.

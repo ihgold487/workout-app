@@ -165,22 +165,30 @@ private struct NextWorkoutWidgetView: View {
         if #available(iOS 17.0, *) {
             if widgetFamily == .systemSmall {
                 widgetContent
-                    .containerBackground(Color.workoutWidgetBackground, for: .widget)
+                    .containerBackground(smallWidgetBackground, for: .widget)
                     .widgetURL(URL(string: "workout://widget?action=home"))
             } else {
                 widgetContent
                     .containerBackground(.fill.tertiary, for: .widget)
                     .widgetURL(URL(string: "workout://widget?action=home"))
             }
+        } else if widgetFamily == .systemSmall {
+            widgetContent
+                .background(smallWidgetBackground)
+                .widgetURL(URL(string: "workout://widget?action=home"))
         } else {
             widgetContent
-                .background(
-                    widgetFamily == .systemSmall
-                        ? Color.workoutWidgetBackground
-                        : Color.black.opacity(0.04)
-                )
+                .background(Color.black.opacity(0.04))
                 .widgetURL(URL(string: "workout://widget?action=home"))
         }
+    }
+
+    private var smallWidgetBackground: LinearGradient {
+        LinearGradient(
+            colors: [.workoutPurpleDark, .workoutPurplePale],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
     }
 
     private var widgetContent: some View {
