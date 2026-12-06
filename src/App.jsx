@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import { seedExercises } from "./data/seedExercises";
 import { getRirForPlanWeek } from "./utils/rirPeriodization";
+import { getCloudBackupHealth } from "./utils/cloudBackupHealth";
 import {
   getPlanTotalWeeks,
   isPlanCompleteFromCompletions,
@@ -11148,16 +11149,85 @@ export default function App() {
   function renderAuthSyncIndicator({ inHeader = false } = {}) {
     const signedIn = Boolean(authSession?.user?.id);
     const hasPendingApprovals = signedIn && pendingApprovalCount > 0;
-    const checkingCloudBackup =
-      signedIn &&
-      (syncStatus.startsWith("Auto sync") ||
-        syncStatus.startsWith("Syncing now") ||
-        syncStatus.startsWith("Pulling latest"));
-    const syncLabel = checkingCloudBackup
-      ? "Checking cloud backup…"
-      : signedIn
-        ? "Signed in - sync on"
-        : "Signed out - local only";
+    const backupHealth = getCloudBackupHealth({
+      normalizedSyncDirtyDomains,
+      nutritionPending: nutritionSettingsPending,
+      nutritionStatus: nutritionSettingsStatus,
+      signedIn,
+      syncStatus,
+    });
+    const backupPresentation = {
+      attention: {
+        ariaLabel: "Cloud backup needs attention",
+        background: "#ffebee",
+        border: "#ef9a9a",
+        color: "#b71c1c",
+        dot: "#c62828",
+        label: "Backup needs attention",
+      },
+      checking: {
+        ariaLabel: "Checking cloud backup",
+        background: "#e3f2fd",
+        border: "#90caf9",
+        color: "#0d47a1",
+        dot: "#1976d2",
+        label: "Checking backup…",
+      },
+      local: {
+        ariaLabel: "Signed out; data is stored only on this device",
+        background: "#fff8e1",
+        border: "#ffe082",
+        color: "#7a4f01",
+        dot: "#f9a825",
+        label: "Signed out - local only",
+      },
+      pending: {
+        ariaLabel: "Cloud backup has queued changes",
+        background: "#fff8e1",
+        border: "#ffe082",
+        color: "#7a4f01",
+        dot: "#f9a825",
+        label: "Backup pending",
+      },
+      synced: {
+        ariaLabel: "Cloud backup is synced",
+        background: "#e8f5e9",
+        border: "#a5d6a7",
+        color: "#1b5e20",
+        dot: "#2e7d32",
+        label: "Backup synced",
+      },
+    }[backupHealth.state];
+    const reviewBackup =
+      backupHealth.state === "attention" || backupHealth.state === "pending";
+    const indicator = (
+      <span
+        aria-label={backupPresentation.ariaLabel}
+        style={{
+          alignItems: "center",
+          background: backupPresentation.background,
+          border: `1px solid ${backupPresentation.border}`,
+          borderRadius: "999px",
+          color: backupPresentation.color,
+          display: "inline-flex",
+          fontSize: inHeader ? "11px" : "12px",
+          gap: "6px",
+          lineHeight: 1.2,
+          padding: inHeader ? "4px 8px" : "5px 10px",
+        }}
+      >
+        <span
+          aria-hidden="true"
+          style={{
+            background: backupPresentation.dot,
+            borderRadius: "999px",
+            height: "8px",
+            width: "8px",
+          }}
+        />
+        {backupPresentation.label}
+      </span>
+    );
 
     return (
       <div
@@ -11171,52 +11241,24 @@ export default function App() {
           maxWidth: "100%",
         }}
       >
-        <span
-          aria-label={
-            checkingCloudBackup
-              ? "Checking cloud backup"
-              : signedIn
-                ? "Signed in; sync is on"
-                : "Signed out; local only"
-          }
-          style={{
-            alignItems: "center",
-            background: checkingCloudBackup
-              ? "#e3f2fd"
-              : signedIn
-                ? "#e8f5e9"
-                : "#fff8e1",
-            border: `1px solid ${
-              checkingCloudBackup ? "#90caf9" : signedIn ? "#a5d6a7" : "#ffe082"
-            }`,
-            borderRadius: "999px",
-            color: checkingCloudBackup
-              ? "#0d47a1"
-              : signedIn
-                ? "#1b5e20"
-                : "#7a4f01",
-            display: "inline-flex",
-            fontSize: inHeader ? "11px" : "12px",
-            gap: "6px",
-            lineHeight: 1.2,
-            padding: inHeader ? "4px 8px" : "5px 10px",
-          }}
-        >
-          <span
-            aria-hidden="true"
+        {reviewBackup ? (
+          <button
+            aria-label={`${backupPresentation.ariaLabel}. Open Settings to review and sync.`}
+            onClick={goSettings}
             style={{
-              background: checkingCloudBackup
-                ? "#1976d2"
-                : signedIn
-                  ? "#2e7d32"
-                  : "#f9a825",
-              borderRadius: "999px",
-              height: "8px",
-              width: "8px",
+              background: "transparent",
+              border: 0,
+              cursor: "pointer",
+              padding: 0,
             }}
-          />
-          {syncLabel}
-        </span>
+            title="Open Settings to review cloud backup"
+            type="button"
+          >
+            {indicator}
+          </button>
+        ) : (
+          indicator
+        )}
         {hasPendingApprovals && (
           <span
             aria-label={pendingApprovalMessage}
@@ -12168,6 +12210,61 @@ export default function App() {
       "permission-required": "Enable notifications to receive advance reminders.",
       scheduled: "Advance reminders are scheduled for this development build.",
     }[provisioningReminderStatus];
+    const cloudBackupHealth = getCloudBackupHealth({
+      normalizedSyncDirtyDomains,
+      nutritionPending: nutritionSettingsPending,
+      nutritionStatus: nutritionSettingsStatus,
+      signedIn: Boolean(authSession?.user?.id),
+      syncStatus,
+    });
+    const normalizedQueuedDomains = normalizedSyncDirtyDomains.map(
+      (domain) => NORMALIZED_SYNC_DOMAIN_LABELS[domain] || domain
+    );
+    const cloudBackupPresentation = {
+      attention: {
+        color: "var(--danger-text)",
+        label: "Cloud backup needs attention",
+      },
+      checking: {
+        color: "var(--accent)",
+        label: "Checking cloud backup…",
+      },
+      local: {
+        color: "var(--text-muted)",
+        label: "Cloud backup is local only",
+      },
+      pending: {
+        color: "#9a6700",
+        label: "Cloud backup has queued changes",
+      },
+      synced: {
+        color: "#1b5e20",
+        label: "Cloud backup is current",
+      },
+    }[cloudBackupHealth.state];
+    const cloudBackupDetail =
+      cloudBackupHealth.state === "attention"
+        ? cloudBackupHealth.failureSource === "nutrition"
+          ? nutritionSettingsStatus
+          : syncStatus
+        : cloudBackupHealth.state === "pending"
+          ? [
+              normalizedQueuedDomains.length > 0
+                ? `${normalizedQueuedDomains.join(", ")} queued`
+                : "",
+              nutritionSettingsPending > 0
+                ? `${nutritionSettingsPending} nutrition change${
+                    nutritionSettingsPending === 1 ? "" : "s"
+                  } queued`
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : cloudBackupHealth.state === "synced"
+            ? `Last confirmed workout backup: ${formatLastNormalizedSyncAt(
+                lastNormalizedSyncAt
+              )}.`
+            : "";
 
     function updateTargetAttributeDefault(attribute, value) {
       const numericValue = Number(value);
@@ -12695,6 +12792,20 @@ export default function App() {
               Workouts, Exercises, and Plans
             </h3>
             <div
+              role="status"
+              aria-live="polite"
+              style={{
+                color: cloudBackupPresentation.color,
+                display: "grid",
+                fontSize: "12px",
+                gap: "3px",
+                marginBottom: "8px",
+              }}
+            >
+              <strong>{cloudBackupPresentation.label}</strong>
+              {cloudBackupDetail && <span>{cloudBackupDetail}</span>}
+            </div>
+            <div
               style={{
                 color: "var(--text-muted)",
                 fontSize: "12px",
@@ -12757,7 +12868,8 @@ export default function App() {
               }}
             >
               Automatic sync runs after startup, resume, workout completion, and
-              save checkpoints. Active workouts defer cloud sync until the
+              save checkpoints. Sync Now uploads queued changes before reading
+              current cloud data. Active workouts defer cloud sync until the
               workout is completed or Sync Now is tapped.
             </div>
           </div>
@@ -14733,18 +14845,20 @@ export default function App() {
     (left, right) => getHistoryWorkoutTime(right) - getHistoryWorkoutTime(left)
   )[0] || null;
   const historySyncPending = normalizedSyncDirtyDomains.includes("history");
-  const canAttemptAutomaticSync =
-    isSupabaseConfigured &&
-    Boolean(authSession?.user?.id) &&
-    appAccessAllowed &&
-    !approvalFromCache &&
-    (typeof navigator === "undefined" || navigator.onLine);
+  const homeCloudBackupHealth = getCloudBackupHealth({
+    normalizedSyncDirtyDomains,
+    nutritionPending: nutritionSettingsPending,
+    nutritionStatus: nutritionSettingsStatus,
+    signedIn: Boolean(authSession?.user?.id),
+    syncStatus,
+  });
   const latestWorkoutSyncMessage =
     latestCompletedWorkout && historySyncPending
-      ? syncStatus.toLowerCase().includes("failed")
+      ? homeCloudBackupHealth.state === "attention"
         ? "Saved on this device · cloud backup needs attention"
-        : canAttemptAutomaticSync
-          ? "Saved on this device · syncing to cloud"
+        : homeCloudBackupHealth.state === "checking" ||
+            homeCloudBackupHealth.state === "pending"
+          ? "Saved on this device · awaiting cloud backup"
           : "Saved on this device · will sync when available"
       : null;
 

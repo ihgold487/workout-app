@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { getCloudBackupHealth } from "../src/utils/cloudBackupHealth.js";
+
+test("cloud backup health prioritizes a failure over queued data", () => {
+  assert.deepEqual(
+    getCloudBackupHealth({
+      normalizedSyncDirtyDomains: ["history"],
+      signedIn: true,
+      syncStatus: "Auto sync failed: missing column.",
+    }),
+    { failureSource: "normalized", state: "attention" }
+  );
+});
+
+test("cloud backup health recognizes pending workout and nutrition changes", () => {
+  assert.deepEqual(
+    getCloudBackupHealth({
+      normalizedSyncDirtyDomains: ["cardio"],
+      signedIn: true,
+    }),
+    { state: "pending" }
+  );
+  assert.deepEqual(
+    getCloudBackupHealth({ nutritionPending: 1, signedIn: true }),
+    { state: "pending" }
+  );
+});
+
+test("cloud backup health distinguishes checking, synced, and local-only states", () => {
+  assert.deepEqual(
+    getCloudBackupHealth({ signedIn: true, syncStatus: "Syncing now..." }),
+    { state: "checking" }
+  );
+  assert.deepEqual(getCloudBackupHealth({ signedIn: true }), { state: "synced" });
+  assert.deepEqual(getCloudBackupHealth(), { state: "local" });
+});
