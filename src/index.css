@@ -1992,15 +1992,15 @@ code {
 }
 
 .cardio-workout-timer {
-  display: grid;
-  gap: 12px;
-}
-
-.cardio-workout-timer__phase {
-  background: color-mix(in srgb, var(--interval-phase-color) 12%, var(--surface-muted));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--interval-phase-color) 12%, var(--surface-raised)),
+    var(--surface-raised) 72%
+  );
+  border-color: color-mix(in srgb, var(--interval-phase-color) 32%, var(--border));
   border-left: 3px solid var(--interval-phase-color);
-  border-radius: 8px;
-  padding: 8px 10px;
+  display: grid;
+  padding: 10px 12px;
 }
 
 .cardio-workout-timer__phase-details {

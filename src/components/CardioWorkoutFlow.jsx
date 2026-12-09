@@ -3104,31 +3104,30 @@ function CardioWorkoutSession({
             timerStatus={timerStatus}
             workoutFormat={template.format}
           />
-          <div className="app-section-card cardio-workout-timer" aria-live="polite">
-            <div
-              className="cardio-workout-timer__phase"
-              style={{ "--interval-phase-color": intervalTimerColor }}
-            >
-              <div className="cardio-workout-timer__phase-details">
-                <span>{intervalTimerLabel}</span>
-                <div className="cardio-workout-timer__countdown-row">
-                  <strong>{formatWorkoutTimer(intervalTimerState.remainingSeconds)}</strong>
-                  <button
-                    className="app-secondary-action"
-                    disabled={
-                      timerStatus !== "running" ||
-                      (!intervalPhase && !intervalTimerState.completed)
-                    }
-                    onClick={advanceToNextPhase}
-                    type="button"
-                  >
-                    <SkipForward size={16} /> Next
-                  </button>
-                </div>
-                <CardioPhaseActivityDescription>
-                  {currentActivity}
-                </CardioPhaseActivityDescription>
+          <div
+            aria-live="polite"
+            className="app-section-card cardio-workout-timer"
+            style={{ "--interval-phase-color": intervalTimerColor }}
+          >
+            <div className="cardio-workout-timer__phase-details">
+              <span>{intervalTimerLabel}</span>
+              <div className="cardio-workout-timer__countdown-row">
+                <strong>{formatWorkoutTimer(intervalTimerState.remainingSeconds)}</strong>
+                <button
+                  className="app-secondary-action"
+                  disabled={
+                    timerStatus !== "running" ||
+                    (!intervalPhase && !intervalTimerState.completed)
+                  }
+                  onClick={advanceToNextPhase}
+                  type="button"
+                >
+                  <SkipForward size={16} /> Next
+                </button>
               </div>
+              <CardioPhaseActivityDescription>
+                {currentActivity}
+              </CardioPhaseActivityDescription>
             </div>
           </div>
           <div

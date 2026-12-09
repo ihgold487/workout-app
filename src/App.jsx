@@ -6054,7 +6054,7 @@ export default function App() {
         console.error("Scheduled nutrition sync failed:", error);
         if (!cancelled) {
           setNutritionSettingsStatus(
-            `Nutrition auto sync failed: ${error.message}. Changes remain queued.`
+            `Nutrition background check was interrupted: ${error.message}. The app will retry automatically.`
           );
         }
       });
@@ -11189,6 +11189,14 @@ export default function App() {
         dot: "#f9a825",
         label: "Backup pending",
       },
+      warning: {
+        ariaLabel: "A cloud backup check needs retrying",
+        background: "#fff8e1",
+        border: "#ffe082",
+        color: "#7a4f01",
+        dot: "#f9a825",
+        label: "Backup check needs retry",
+      },
       synced: {
         ariaLabel: "Cloud backup is synced",
         background: "#e8f5e9",
@@ -11199,7 +11207,9 @@ export default function App() {
       },
     }[backupHealth.state];
     const reviewBackup =
-      backupHealth.state === "attention" || backupHealth.state === "pending";
+      backupHealth.state === "attention" ||
+      backupHealth.state === "pending" ||
+      backupHealth.state === "warning";
     const indicator = (
       <span
         aria-label={backupPresentation.ariaLabel}
@@ -12237,6 +12247,10 @@ export default function App() {
         color: "#9a6700",
         label: "Cloud backup has queued changes",
       },
+      warning: {
+        color: "#9a6700",
+        label: "A cloud backup check needs retry",
+      },
       synced: {
         color: "#1b5e20",
         label: "Cloud backup is current",
@@ -12247,6 +12261,8 @@ export default function App() {
         ? cloudBackupHealth.failureSource === "nutrition"
           ? nutritionSettingsStatus
           : syncStatus
+        : cloudBackupHealth.state === "warning"
+          ? nutritionSettingsStatus
         : cloudBackupHealth.state === "pending"
           ? [
               normalizedQueuedDomains.length > 0

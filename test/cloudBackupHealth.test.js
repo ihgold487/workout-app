@@ -28,6 +28,25 @@ test("cloud backup health recognizes pending workout and nutrition changes", () 
   );
 });
 
+test("cloud backup health keeps Home synced after a no-queue nutrition check failure", () => {
+  assert.deepEqual(
+    getCloudBackupHealth({
+      nutritionPending: 0,
+      nutritionStatus: "Nutrition background check failed: IndexedDB unavailable.",
+      signedIn: true,
+    }),
+    { state: "synced" }
+  );
+  assert.deepEqual(
+    getCloudBackupHealth({
+      nutritionPending: 1,
+      nutritionStatus: "Nutrition background check failed: IndexedDB unavailable.",
+      signedIn: true,
+    }),
+    { state: "pending" }
+  );
+});
+
 test("cloud backup health distinguishes checking, synced, and local-only states", () => {
   assert.deepEqual(
     getCloudBackupHealth({ signedIn: true, syncStatus: "Syncing now..." }),
