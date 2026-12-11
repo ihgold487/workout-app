@@ -91,6 +91,21 @@ export async function triggerNativeIntervalBoundaryAlert() {
   }
 }
 
+export async function triggerNativeStageBoundaryAlert() {
+  if (!canUseNativePickerHaptics()) {
+    navigator.vibrate?.(200);
+    return false;
+  }
+
+  try {
+    await PickerHaptics.stageBoundary();
+    return true;
+  } catch (error) {
+    console.warn("Native stage alert failed:", error);
+    return false;
+  }
+}
+
 export async function triggerNativeWorkoutCompletionHaptic() {
   if (!canUseNativePickerHaptics()) {
     return false;

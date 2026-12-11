@@ -13,6 +13,13 @@ export const CARDIO_PHASE_DEFAULT_COLORS = {
   work: "#2f8a6a",
 };
 
+export const CARDIO_PROGRESSION_DEFAULTS = {
+  inclineIncrementPercent: 0.5,
+  minimumStageDurationSeconds: 30,
+  speedIncrementMph: 0.1,
+  targetStageDurationSeconds: 60,
+};
+
 export function getCardioPhaseColor(phase, color) {
   return optionalText(color) || CARDIO_PHASE_DEFAULT_COLORS[phase] || "#3f5f9b";
 }
@@ -134,6 +141,10 @@ export function normalizeCardioPrescription({ format, values = {} }) {
       cadenceRpm: optionalNonNegativeNumber(cadenceValue),
       color: optionalText(values[`${name}Color`]),
       durationSeconds: optionalPositiveNumber(durationValue),
+      endGradePercent: optionalNonNegativeNumber(values[`${prefix}EndGradePercent`]),
+      endSpeedMetersPerSecond: mphToMetersPerSecond(
+        values[`${prefix}EndSpeedMph`]
+      ),
       gradePercent: optionalNonNegativeNumber(gradeValue),
       label: optionalText(values[`${name}Label`]),
       powerWatts: optionalNonNegativeNumber(powerValue),
@@ -256,6 +267,10 @@ export function getCardioWorkoutPhases(prescription = {}) {
         resistance: phase?.resistance,
         speedMetersPerSecond: phase?.speedMetersPerSecond,
       }),
+      endTarget: compactObject({
+        gradePercent: phase?.endGradePercent,
+        speedMetersPerSecond: phase?.endSpeedMetersPerSecond,
+      }),
     });
   };
 
@@ -268,6 +283,248 @@ export function getCardioWorkoutPhases(prescription = {}) {
   addPhase("rest", rest, phaseDuration(rest));
 
   return phases;
+}
+
+function roundToIncrement(value, increment) {
+  const number = Number(value);
+  return Number.isFinite(number)
+    ? Math.round(number / increment) * increment
+    : null;
+}
+
+function stageTarget(phase, fraction) {
+  const target = { ...(phase.target || {}) };
+  const startSpeedMph = metersPerSecondToMph(target.speedMetersPerSecond);
+  const endSpeedMph = metersPerSecondToMph(
+    phase.endTarget?.speedMetersPerSecond
+  );
+  const startIncline = Number(target.gradePercent);
+  const endIncline = Number(phase.endTarget?.gradePercent);
+
+  if (startSpeedMph !== "" && endSpeedMph !== "") {
+    target.speedMetersPerSecond = mphToMetersPerSecond(
+      roundToIncrement(
+        Number(startSpeedMph) +
+          (Number(endSpeedMph) - Number(startSpeedMph)) * fraction,
+        CARDIO_PROGRESSION_DEFAULTS.speedIncrementMph
+      )
+    );
+  }
+
+  if (Number.isFinite(startIncline) && Number.isFinite(endIncline)) {
+    target.gradePercent = roundToIncrement(
+      startIncline + (endIncline - startIncline) * fraction,
+      CARDIO_PROGRESSION_DEFAULTS.inclineIncrementPercent
+    );
+  }
+
+  return compactObject(target);
+}
+
+export function areCardioWorkloadTargetsEqual(left = {}, right = {}) {
+  const workloadValue = (value) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  };
+
+  return (
+    workloadValue(left.speedMetersPerSecond) ===
+      workloadValue(right.speedMetersPerSecond) &&
+    workloadValue(left.gradePercent) === workloadValue(right.gradePercent)
+  );
+}
+
+function hasProgressiveWorkload(phase) {
+  const startSpeed = metersPerSecondToMph(phase.target?.speedMetersPerSecond);
+  const endSpeed = metersPerSecondToMph(phase.endTarget?.speedMetersPerSecond);
+  const startIncline = Number(phase.target?.gradePercent);
+  const endIncline = Number(phase.endTarget?.gradePercent);
+
+  return (
+    (startSpeed !== "" &&
+      endSpeed !== "" &&
+      Number(startSpeed) !== Number(endSpeed)) ||
+    (Number.isFinite(startIncline) &&
+      Number.isFinite(endIncline) &&
+      startIncline !== endIncline)
+  );
+}
+
+export function getCardioWorkoutStageSchedule(prescription = {}) {
+  const stages = [];
+  let elapsedSeconds = 0;
+
+  getCardioWorkoutPhases(prescription).forEach((phase, parentPhaseIndex) => {
+    const progressive = hasProgressiveWorkload(phase);
+    const minimumDuration =
+      CARDIO_PROGRESSION_DEFAULTS.minimumStageDurationSeconds * 2;
+    const stageCount =
+      progressive && phase.durationSeconds >= minimumDuration
+        ? Math.max(
+            2,
+            Math.round(
+              phase.durationSeconds /
+                CARDIO_PROGRESSION_DEFAULTS.targetStageDurationSeconds
+            )
+          )
+        : 1;
+
+    for (let stageIndex = 0; stageIndex < stageCount; stageIndex += 1) {
+      const phaseElapsedStartSeconds = Math.floor(
+        (stageIndex * phase.durationSeconds) / stageCount
+      );
+      const phaseElapsedEndSeconds = Math.floor(
+        ((stageIndex + 1) * phase.durationSeconds) / stageCount
+      );
+      const target = stageTarget(
+        phase,
+        stageCount === 1 ? 0 : stageIndex / (stageCount - 1)
+      );
+      const previous = stages.at(-1);
+
+      stages.push({
+        color: phase.color,
+        elapsedEndSeconds: elapsedSeconds + phaseElapsedEndSeconds,
+        elapsedStartSeconds: elapsedSeconds + phaseElapsedStartSeconds,
+        parentPhaseIndex,
+        parentPhaseKind: phase.kind,
+        parentPhaseLabel: phase.label,
+        phaseElapsedEndSeconds,
+        phaseElapsedStartSeconds,
+        position: stages.length,
+        stageCount,
+        stageIndex,
+        target,
+        workloadChanges:
+          Boolean(previous) &&
+          previous.parentPhaseIndex === parentPhaseIndex &&
+          !areCardioWorkloadTargetsEqual(previous.target, target),
+      });
+    }
+
+    elapsedSeconds += phase.durationSeconds;
+  });
+
+  return stages;
+}
+
+export function getNextMeaningfulCardioAdjustment(schedule = [], stage) {
+  if (!stage) return null;
+
+  return schedule.find(
+    (candidate) =>
+      candidate.parentPhaseIndex === stage.parentPhaseIndex &&
+      candidate.position > stage.position &&
+      !areCardioWorkloadTargetsEqual(candidate.target, stage.target)
+  ) || null;
+}
+
+function normalizeTimerRunIntervals(intervals = []) {
+  return (Array.isArray(intervals) ? intervals : [])
+    .map((interval) => {
+      const start = optionalNonNegativeNumber(interval?.activeElapsedStartSeconds);
+      const end = optionalNonNegativeNumber(interval?.activeElapsedEndSeconds);
+      const startedAt = optionalText(interval?.startedAt);
+      const endedAt = optionalText(interval?.endedAt);
+
+      if (
+        start == null ||
+        end == null ||
+        end < start ||
+        !Number.isFinite(Date.parse(startedAt || "")) ||
+        !Number.isFinite(Date.parse(endedAt || ""))
+      ) {
+        return null;
+      }
+
+      return {
+        activeElapsedEndSeconds: end,
+        activeElapsedStartSeconds: start,
+        endedAt,
+        startedAt,
+      };
+    })
+    .filter(Boolean);
+}
+
+export function createExecutedCardioStageTimeline(
+  prescribedStageSchedule = [],
+  actualPhaseExecutions = []
+) {
+  const phaseExecutions = new Map(
+    (Array.isArray(actualPhaseExecutions) ? actualPhaseExecutions : [])
+      .map((execution) => {
+        const phaseIndex = Number(execution?.phaseIndex ?? execution?.position);
+        const start = optionalNonNegativeNumber(
+          execution?.actualElapsedStartSeconds ??
+            execution?.results?.actualElapsedStartSeconds
+        );
+        const end = optionalNonNegativeNumber(
+          execution?.actualElapsedEndSeconds ??
+            execution?.results?.actualElapsedEndSeconds
+        );
+        return Number.isInteger(phaseIndex) && start != null && end != null && end >= start
+          ? [phaseIndex, { end, start }]
+          : null;
+      })
+      .filter(Boolean)
+  );
+
+  return (Array.isArray(prescribedStageSchedule) ? prescribedStageSchedule : [])
+    .flatMap((stage) => {
+      const execution = phaseExecutions.get(Number(stage.parentPhaseIndex));
+      if (!execution) return [];
+
+      const activeElapsedStartSeconds = Math.max(
+        execution.start,
+        execution.start + Number(stage.phaseElapsedStartSeconds || 0)
+      );
+      const activeElapsedEndSeconds = Math.min(
+        execution.end,
+        execution.start + Number(stage.phaseElapsedEndSeconds || 0)
+      );
+
+      if (activeElapsedEndSeconds <= activeElapsedStartSeconds) return [];
+
+      return [{
+        activeElapsedEndSeconds,
+        activeElapsedStartSeconds,
+        parentPhaseIndex: stage.parentPhaseIndex,
+        position: stage.position,
+        target: structuredClone(stage.target || {}),
+      }];
+    });
+}
+
+export function getCardioStageForTimestamp(
+  sampledAt,
+  executedStageTimeline = [],
+  timerRunIntervals = []
+) {
+  const sampleMilliseconds = Date.parse(sampledAt || "");
+  if (!Number.isFinite(sampleMilliseconds)) return null;
+
+  const interval = normalizeTimerRunIntervals(timerRunIntervals).find((item) => {
+    const startedAt = Date.parse(item.startedAt);
+    const endedAt = Date.parse(item.endedAt);
+    return sampleMilliseconds >= startedAt && sampleMilliseconds <= endedAt;
+  });
+  if (!interval) return null;
+
+  const activeElapsedSeconds =
+    interval.activeElapsedStartSeconds +
+    (sampleMilliseconds - Date.parse(interval.startedAt)) / 1000;
+
+  const timeline = Array.isArray(executedStageTimeline)
+    ? executedStageTimeline
+    : [];
+  return timeline.find(
+    (stage, index) =>
+      activeElapsedSeconds >= stage.activeElapsedStartSeconds &&
+      (activeElapsedSeconds < stage.activeElapsedEndSeconds ||
+        (index === timeline.length - 1 &&
+          activeElapsedSeconds <= stage.activeElapsedEndSeconds))
+  ) || null;
 }
 
 function completionValue(value) {
@@ -291,18 +548,26 @@ function getUniformPhaseTarget(phases, key) {
 // These are planned values, not sensor measurements. They make logging a
 // completed workout faster while keeping every field editable before saving.
 export function createCardioCompletionDefaults(prescription = {}) {
-  const phases = getCardioWorkoutPhases(prescription);
-  const movingPhases = phases.filter((phase) => phase.kind !== "rest");
+  const stages = getCardioWorkoutStageSchedule(prescription);
+  const movingStages = stages.filter(
+    (stage) => stage.parentPhaseKind !== "rest"
+  );
   const durationSeconds = calculateCardioWorkoutDuration(prescription);
-  const movingDurationSeconds = movingPhases
-    .reduce((total, phase) => total + phase.durationSeconds, 0);
+  const movingDurationSeconds = movingStages.reduce(
+    (total, stage) => total + stage.elapsedEndSeconds - stage.elapsedStartSeconds,
+    0
+  );
   const defaultDuration = secondsToMinutes(durationSeconds);
-  const phaseSpeeds = movingPhases.map((phase) => Number(phase.target?.speedMetersPerSecond));
+  const phaseSpeeds = movingStages.map((stage) =>
+    Number(stage.target?.speedMetersPerSecond)
+  );
   const hasSpeedForEveryPhase =
-    movingPhases.length > 0 && phaseSpeeds.every((speed) => Number.isFinite(speed) && speed > 0);
+    movingStages.length > 0 && phaseSpeeds.every((speed) => Number.isFinite(speed) && speed > 0);
   const projectedDistanceMeters = hasSpeedForEveryPhase
-    ? movingPhases.reduce(
-      (total, phase, index) => total + phase.durationSeconds * phaseSpeeds[index],
+    ? movingStages.reduce(
+      (total, stage, index) =>
+        total +
+        (stage.elapsedEndSeconds - stage.elapsedStartSeconds) * phaseSpeeds[index],
       0
     )
     : null;
@@ -315,12 +580,12 @@ export function createCardioCompletionDefaults(prescription = {}) {
   return {
     averageSpeedMph: metersPerSecondToMph(averageSpeedMetersPerSecond),
     caloriesKilocalories: "",
-    cadenceRpm: completionValue(getUniformPhaseTarget(movingPhases, "cadenceRpm")),
+    cadenceRpm: completionValue(getUniformPhaseTarget(movingStages, "cadenceRpm")),
     distanceMiles: metersToMiles(prescribedDistanceMeters ?? projectedDistanceMeters),
     durationMinutes: defaultDuration,
     elevationGainFeet: "",
     elevationLossFeet: "",
-    gradePercent: completionValue(getUniformPhaseTarget(movingPhases, "gradePercent")),
+    gradePercent: completionValue(getUniformPhaseTarget(movingStages, "gradePercent")),
     location: "",
     maxSpeedMph: hasSpeedForEveryPhase
       ? metersPerSecondToMph(Math.max(...phaseSpeeds))
@@ -331,8 +596,8 @@ export function createCardioCompletionDefaults(prescription = {}) {
     // Rest is deliberately passive. It belongs in the total workout duration
     // but never in the default moving duration.
     movingDurationMinutes: secondsToMinutes(movingDurationSeconds),
-    powerWatts: completionValue(getUniformPhaseTarget(movingPhases, "powerWatts")),
-    resistance: completionValue(getUniformPhaseTarget(movingPhases, "resistance")),
+    powerWatts: completionValue(getUniformPhaseTarget(movingStages, "powerWatts")),
+    resistance: completionValue(getUniformPhaseTarget(movingStages, "resistance")),
   };
 }
 
@@ -443,8 +708,8 @@ function normalizedActualPhaseExecutions(executions = []) {
     }
 
     executionByPosition.set(position, {
-      actualElapsedEndSeconds: Math.round(end),
-      actualElapsedStartSeconds: Math.round(start),
+      actualElapsedEndSeconds: Math.round(end * 1000) / 1000,
+      actualElapsedStartSeconds: Math.round(start * 1000) / 1000,
       actualEndedAt: optionalText(execution.actualEndedAt),
       actualStartedAt: optionalText(execution.actualStartedAt),
     });
@@ -603,10 +868,9 @@ export function createCardioWorkoutExport(
   return {
     exportedAt: exportedAt.toISOString(),
     format: "workout-app.completed-cardio-workout",
-    // Version three adds the optional latest body-weight context available
-    // when the file is exported. Version-one and version-two records remain
-    // valid: their fields are simply absent from this envelope.
-    formatVersion: 3,
+    // Version four adds prescribed progression schedules and execution timing.
+    // Earlier records remain valid: their newer fields are simply absent.
+    formatVersion: 4,
     ...(latestBodyWeightMeasurement
       ? {
           bodyMeasurements: {
@@ -646,6 +910,7 @@ export function createCardioWorkoutLog(
     movingDurationIsUserConfirmed = false,
     recoveryPosture = "unknown",
     subjectiveFeedback = null,
+    timerRunIntervals = [],
   } = {}
 ) {
   const completedAt = new Date().toISOString();
@@ -662,10 +927,10 @@ export function createCardioWorkoutLog(
     coolDownStartsAfterWorkout &&
     Number.isFinite(Date.parse(coolDownEndedAt || "")) &&
     Date.parse(coolDownEndedAt) >= Date.parse(coolDownStartedAt);
-  const heartRate = summarizeCardioHeartRateSamples(heartRateSamples, {
-    endAt: hasCompletedCoolDown ? coolDownStartedAt : sampleWindowEndAt,
-    startedAt,
-  });
+  const prescribedStageSchedule = getCardioWorkoutStageSchedule(
+    template.prescription
+  );
+  const normalizedTimerRuns = normalizeTimerRunIntervals(timerRunIntervals);
   const coolDownHeartRate = hasCompletedCoolDown
     ? createCoolDownHeartRateSummary(heartRateSamples, {
         endedAt: coolDownEndedAt,
@@ -681,6 +946,37 @@ export function createCardioWorkoutLog(
   const hasActualPhaseTiming = segments.some(
     (segment) => segment.results?.actualDurationSeconds != null
   );
+  const executedStageTimeline = createExecutedCardioStageTimeline(
+    prescribedStageSchedule,
+    segments
+  );
+  const heartRateSummary = summarizeCardioHeartRateSamples(heartRateSamples, {
+    endAt: hasCompletedCoolDown ? coolDownStartedAt : sampleWindowEndAt,
+    startedAt,
+  });
+  const heartRate = heartRateSummary
+    ? {
+        ...heartRateSummary,
+        samples: heartRateSummary.samples.map((sample) => {
+          const stage = getCardioStageForTimestamp(
+            sample.sampledAt,
+            executedStageTimeline,
+            normalizedTimerRuns
+          );
+
+          return stage
+            ? {
+                ...sample,
+                prescriptionStage: {
+                  parentPhaseIndex: stage.parentPhaseIndex,
+                  position: stage.position,
+                  target: structuredClone(stage.target),
+                },
+              }
+            : sample;
+        }),
+      }
+    : null;
   const normalizedFeedback = normalizeCardioSubjectiveFeedback(subjectiveFeedback || {});
 
   return {
@@ -691,6 +987,7 @@ export function createCardioWorkoutLog(
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     notes: String(notes || "").trim(),
     prescription: structuredClone(template.prescription || {}),
+    prescribedStageSchedule,
     results: {
       ...normalizedResults,
       ...(recordedTimerDuration != null
@@ -706,7 +1003,11 @@ export function createCardioWorkoutLog(
       ...(coolDownHeartRate ? { coolDownHeartRate } : {}),
     },
     segments,
+    ...(executedStageTimeline.length > 0 ? { executedStageTimeline } : {}),
     startedAt: startedAt || null,
+    ...(normalizedTimerRuns.length > 0
+      ? { timerRunIntervals: normalizedTimerRuns }
+      : {}),
     templateId: template.id,
     templateName: template.name,
   };

@@ -9,8 +9,12 @@ import {
   getCardioWorkoutExportFilename,
   getLatestBodyWeightMeasurement,
   createCardioWorkoutSegments,
+  createExecutedCardioStageTimeline,
   getCardioExercises,
   getCardioIntervalTimerState,
+  getCardioStageForTimestamp,
+  getCardioWorkoutStageSchedule,
+  getNextMeaningfulCardioAdjustment,
   getCardioWorkoutPhases,
   normalizeCardioPrescription,
   normalizeCardioResults,
@@ -123,6 +127,252 @@ test("advances the interval timer through every HIIT work and recovery pair", ()
   const completed = getCardioIntervalTimerState(prescription, 120);
   assert.equal(completed.completed, true);
   assert.equal(completed.remainingSeconds, 0);
+});
+
+test("builds rounded progression stages and skips duplicate upcoming targets", () => {
+  const prescription = normalizeCardioPrescription({
+    format: CARDIO_WORKOUT_FORMATS.hiit,
+    values: {
+      warmupDurationSeconds: "300",
+      warmupEndGradePercent: "6",
+      warmupGradePercent: "0.5",
+      warmupSpeedMph: "3",
+    },
+  });
+  const schedule = getCardioWorkoutStageSchedule(prescription).filter(
+    (stage) => stage.parentPhaseKind === "warmup"
+  );
+
+  assert.deepEqual(
+    schedule.map((stage) => [
+      stage.elapsedStartSeconds,
+      stage.elapsedEndSeconds,
+      stage.target.gradePercent,
+    ]),
+    [
+      [0, 60, 0.5],
+      [60, 120, 2],
+      [120, 180, 3.5],
+      [180, 240, 4.5],
+      [240, 300, 6],
+    ]
+  );
+
+  const duplicateSchedule = getCardioWorkoutStageSchedule(
+    normalizeCardioPrescription({
+      format: CARDIO_WORKOUT_FORMATS.hiit,
+      values: {
+        warmupDurationSeconds: "300",
+        warmupEndGradePercent: "1.5",
+        warmupGradePercent: "0.5",
+      },
+    })
+  ).filter((stage) => stage.parentPhaseKind === "warmup");
+  assert.deepEqual(
+    duplicateSchedule.map((stage) => stage.target.gradePercent),
+    [0.5, 1, 1, 1.5, 1.5]
+  );
+  assert.equal(getNextMeaningfulCardioAdjustment(duplicateSchedule, duplicateSchedule[1]).position, 3);
+});
+
+test("supports decreasing and combined progressive treadmill workloads", () => {
+  const schedule = getCardioWorkoutStageSchedule(
+    normalizeCardioPrescription({
+      format: CARDIO_WORKOUT_FORMATS.hiit,
+      values: {
+        cooldownDurationSeconds: "120",
+        cooldownEndGradePercent: "0",
+        cooldownEndSpeedMph: "2",
+        cooldownGradePercent: "4",
+        cooldownSpeedMph: "4",
+      },
+    })
+  ).filter((stage) => stage.parentPhaseKind === "cooldown");
+
+  assert.equal(schedule.length, 2);
+  assert.equal(Number(schedule[0].target.speedMetersPerSecond.toFixed(5)), 1.78816);
+  assert.equal(Number(schedule[1].target.speedMetersPerSecond.toFixed(5)), 0.89408);
+  assert.deepEqual(schedule.map((stage) => stage.target.gradePercent), [4, 0]);
+});
+
+test("uses evenly distributed minimum-length progression stages", () => {
+  const minimumSchedule = getCardioWorkoutStageSchedule(
+    normalizeCardioPrescription({
+      format: CARDIO_WORKOUT_FORMATS.hiit,
+      values: {
+        warmupDurationSeconds: "60",
+        warmupEndSpeedMph: "3",
+        warmupSpeedMph: "2",
+      },
+    })
+  ).filter((stage) => stage.parentPhaseKind === "warmup");
+  assert.deepEqual(
+    minimumSchedule.map((stage) => [stage.elapsedStartSeconds, stage.elapsedEndSeconds]),
+    [[0, 30], [30, 60]]
+  );
+
+  const unevenSchedule = getCardioWorkoutStageSchedule(
+    normalizeCardioPrescription({
+      format: CARDIO_WORKOUT_FORMATS.hiit,
+      values: {
+        warmupDurationSeconds: "130",
+        warmupEndSpeedMph: "4",
+        warmupSpeedMph: "2",
+      },
+    })
+  ).filter((stage) => stage.parentPhaseKind === "warmup");
+
+  assert.deepEqual(
+    unevenSchedule.map((stage) => [stage.elapsedStartSeconds, stage.elapsedEndSeconds]),
+    [[0, 65], [65, 130]]
+  );
+  assert.deepEqual(
+    unevenSchedule.map((stage) => Number(stage.target.speedMetersPerSecond.toFixed(5))),
+    [0.89408, 1.78816]
+  );
+});
+
+test("maps heart-rate samples to executed stages across a pause and early termination", () => {
+  const schedule = getCardioWorkoutStageSchedule(
+    normalizeCardioPrescription({
+      format: CARDIO_WORKOUT_FORMATS.hiit,
+      values: {
+        warmupDurationSeconds: "120",
+        warmupEndGradePercent: "2",
+        warmupGradePercent: "0",
+      },
+    })
+  );
+  const executed = createExecutedCardioStageTimeline(schedule, [
+    { phaseIndex: 0, actualElapsedEndSeconds: 80.25, actualElapsedStartSeconds: 0 },
+  ]);
+  const intervals = [
+    {
+      activeElapsedEndSeconds: 30,
+      activeElapsedStartSeconds: 0,
+      endedAt: "2026-12-10T10:00:30.000Z",
+      startedAt: "2026-12-10T10:00:00.000Z",
+    },
+    {
+      activeElapsedEndSeconds: 80.25,
+      activeElapsedStartSeconds: 30,
+      endedAt: "2026-12-10T10:01:20.250Z",
+      startedAt: "2026-12-10T10:00:40.000Z",
+    },
+  ];
+
+  assert.deepEqual(
+    executed.map((stage) => [stage.position, stage.activeElapsedStartSeconds, stage.activeElapsedEndSeconds]),
+    [[0, 0, 60], [1, 60, 80.25]]
+  );
+  assert.equal(
+    getCardioStageForTimestamp("2026-12-10T10:00:45.000Z", executed, intervals).position,
+    0
+  );
+  assert.equal(
+    getCardioStageForTimestamp("2026-12-10T10:01:11.000Z", executed, intervals).position,
+    1
+  );
+  assert.equal(
+    getCardioStageForTimestamp("2026-12-10T10:00:35.000Z", executed, intervals),
+    null
+  );
+});
+
+test("completed logs preserve prescribed stages and annotate samples without claiming actual workload", () => {
+  const log = createCardioWorkoutLog(
+    {
+      exercise: { name: "Treadmill" },
+      format: CARDIO_WORKOUT_FORMATS.steady,
+      id: "progressive-warmup",
+      name: "Progressive warm-up",
+      prescription: {
+        warmup: {
+          durationSeconds: 120,
+          endGradePercent: 2,
+          gradePercent: 0,
+          speedMetersPerSecond: 1.34112,
+        },
+      },
+    },
+    {},
+    "",
+    "2026-12-10T10:00:00.000Z",
+    80,
+    [{ beatsPerMinute: 140, sampledAt: "2026-12-10T10:01:11.000Z" }],
+    {
+      actualPhaseExecutions: [
+        {
+          actualElapsedEndSeconds: 80,
+          actualElapsedStartSeconds: 0,
+          actualEndedAt: "2026-12-10T10:01:20.000Z",
+          actualStartedAt: "2026-12-10T10:00:00.000Z",
+          phaseIndex: 0,
+        },
+      ],
+      endedAt: "2026-12-10T10:01:20.000Z",
+      timerRunIntervals: [
+        {
+          activeElapsedEndSeconds: 30,
+          activeElapsedStartSeconds: 0,
+          endedAt: "2026-12-10T10:00:30.000Z",
+          startedAt: "2026-12-10T10:00:00.000Z",
+        },
+        {
+          activeElapsedEndSeconds: 80,
+          activeElapsedStartSeconds: 30,
+          endedAt: "2026-12-10T10:01:20.000Z",
+          startedAt: "2026-12-10T10:00:40.000Z",
+        },
+      ],
+    }
+  );
+
+  assert.deepEqual(
+    log.prescribedStageSchedule.map((stage) => stage.target.gradePercent),
+    [0, 2]
+  );
+  assert.deepEqual(log.executedStageTimeline.map((stage) => stage.position), [0, 1]);
+  assert.deepEqual(log.results.heartRate.samples[0].prescriptionStage, {
+    parentPhaseIndex: 0,
+    position: 1,
+    target: {
+      gradePercent: 2,
+      speedMetersPerSecond: 1.34112,
+    },
+  });
+  assert.equal("actualTreadmillWorkload" in log, false);
+});
+
+test("executed stages anchor a manually advanced parent phase to actual active time", () => {
+  const prescription = {
+    rounds: 1,
+    warmup: {
+      durationSeconds: 120,
+      endGradePercent: 2,
+      gradePercent: 0,
+    },
+    work: { durationSeconds: 60, speedMetersPerSecond: 1.34112 },
+  };
+  const timeline = createExecutedCardioStageTimeline(
+    getCardioWorkoutStageSchedule(prescription),
+    [
+      { phaseIndex: 0, actualElapsedEndSeconds: 30, actualElapsedStartSeconds: 0 },
+      { phaseIndex: 1, actualElapsedEndSeconds: 90, actualElapsedStartSeconds: 30 },
+    ]
+  );
+
+  assert.deepEqual(
+    timeline.map((stage) => [
+      stage.parentPhaseIndex,
+      stage.activeElapsedStartSeconds,
+      stage.activeElapsedEndSeconds,
+    ]),
+    [
+      [0, 0, 30],
+      [1, 30, 90],
+    ]
+  );
 });
 
 test("persists the selected color for each cardio phase", () => {
@@ -421,7 +671,7 @@ test("creates a portable JSON export envelope for a completed cardio workout", (
   assert.deepEqual(exported, {
     exportedAt: "2026-12-01T18:00:00.000Z",
     format: "workout-app.completed-cardio-workout",
-    formatVersion: 3,
+    formatVersion: 4,
     workout,
   });
   assert.equal(getCardioWorkoutExportFilename(workout), "2026-12-01-interval-run.json");

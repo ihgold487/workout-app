@@ -11,6 +11,7 @@ public class PickerHapticsPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDele
         CAPPluginMethod(name: "selectionChanged", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setCompleted", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "intervalBoundary", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stageBoundary", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "success", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "workoutCompleted", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "warning", returnType: CAPPluginReturnPromise)
@@ -59,7 +60,7 @@ public class PickerHapticsPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDele
         }
     }
 
-    @objc func intervalBoundary(_ call: CAPPluginCall) {
+    private func playIntervalWhistle(_ call: CAPPluginCall, stopAfter: TimeInterval? = nil) {
         DispatchQueue.main.async {
             self.notificationFeedbackGenerator.notificationOccurred(.warning)
             self.notificationFeedbackGenerator.prepare()
@@ -88,12 +89,28 @@ public class PickerHapticsPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDele
                     call.reject("Unable to start the interval whistle.")
                     return
                 }
+                if let stopAfter {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + stopAfter) { [weak self, weak player] in
+                        guard self?.intervalWhistlePlayer === player else { return }
+                        self?.endIntervalWhistle()
+                    }
+                }
                 call.resolve()
             } catch {
                 self.endIntervalWhistle()
                 call.reject("Unable to play the interval whistle.", nil, error)
             }
         }
+    }
+
+    @objc func intervalBoundary(_ call: CAPPluginCall) {
+        playIntervalWhistle(call)
+    }
+
+    @objc func stageBoundary(_ call: CAPPluginCall) {
+        // The first whistle finishes before 0.5 seconds; stop before the
+        // second whistle in the shared two-whistle audio asset begins.
+        playIntervalWhistle(call, stopAfter: 0.5)
     }
 
     public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {

@@ -28,6 +28,8 @@ import {
   getCardioExercises,
   getCardioWorkoutExportFilename,
   getCardioIntervalTimerState,
+  getCardioWorkoutStageSchedule,
+  getNextMeaningfulCardioAdjustment,
   getCardioWorkoutPhases,
   getCardioWorkoutFormatLabel,
   getCardioWorkoutSummary,
@@ -41,7 +43,11 @@ import {
   secondsToMinutes,
 } from "../utils/cardioWorkouts";
 import { exportJsonFile } from "../native/jsonFileExport";
-import { triggerNativeIntervalBoundaryAlert, triggerNativeWarningHaptic } from "../native/pickerHaptics";
+import {
+  triggerNativeIntervalBoundaryAlert,
+  triggerNativeStageBoundaryAlert,
+  triggerNativeWarningHaptic,
+} from "../native/pickerHaptics";
 import {
   canUseNativeWorkoutIdleTimer,
   setNativeWorkoutAutoLockEnabled,
@@ -1353,6 +1359,10 @@ function getPrescriptionFormValues(template) {
     cooldownSpeedMph: formatTreadmillPickerValue(
       metersPerSecondToMph(cooldown.speedMetersPerSecond)
     ),
+    cooldownEndGradePercent: formatTreadmillPickerValue(cooldown.endGradePercent),
+    cooldownEndSpeedMph: formatTreadmillPickerValue(
+      metersPerSecondToMph(cooldown.endSpeedMetersPerSecond)
+    ),
     restDurationSeconds:
       rest.durationSeconds ?? prescription.restDurationSeconds ?? "",
     restLabel: rest.label ?? "",
@@ -1388,6 +1398,10 @@ function getPrescriptionFormValues(template) {
     warmupResistance: warmup.resistance ?? "",
     warmupSpeedMph: formatTreadmillPickerValue(
       metersPerSecondToMph(warmup.speedMetersPerSecond)
+    ),
+    warmupEndGradePercent: formatTreadmillPickerValue(warmup.endGradePercent),
+    warmupEndSpeedMph: formatTreadmillPickerValue(
+      metersPerSecondToMph(warmup.endSpeedMetersPerSecond)
     ),
     workDurationSeconds:
       (work.durationSeconds ??
@@ -1547,6 +1561,24 @@ function PhaseEditor({ mode, onChange, phase, values }) {
             suffix="%"
             value={values[`${fieldPrefix}GradePercent`]}
           />
+          {(phase === "warmup" || phase === "cooldown") && (
+            <>
+              <TreadmillPicker
+                label="End speed (optional)"
+                onChange={(value) => onChange(`${fieldPrefix}EndSpeedMph`, value)}
+                options={TREADMILL_SPEEDS}
+                suffix=" mph"
+                value={values[`${fieldPrefix}EndSpeedMph`]}
+              />
+              <TreadmillPicker
+                label="End incline (optional)"
+                onChange={(value) => onChange(`${fieldPrefix}EndGradePercent`, value)}
+                options={TREADMILL_INCLINES}
+                suffix="%"
+                value={values[`${fieldPrefix}EndGradePercent`]}
+              />
+            </>
+          )}
         </div>
       )}
       {!isRestPhase && targetFields.length > 0 && (
@@ -1722,6 +1754,12 @@ function PhasePreviewTable({ mode, phases }) {
 
 function CardioWorkoutPreview({ mode, prescription }) {
   const phases = getCardioWorkoutPhases(prescription);
+  const stages = getCardioWorkoutStageSchedule(prescription).map((stage) => ({
+    color: stage.color,
+    durationSeconds: stage.elapsedEndSeconds - stage.elapsedStartSeconds,
+    kind: stage.parentPhaseKind,
+    target: stage.target,
+  }));
   const totalDuration = calculateCardioWorkoutDuration(prescription);
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -1741,7 +1779,7 @@ function CardioWorkoutPreview({ mode, prescription }) {
         label="Speed (mph)"
         metric="speedMetersPerSecond"
         onExpand={onExpand}
-        phases={phases}
+        phases={stages}
         totalDuration={totalDuration}
       />
       <WorkoutMetricPlot
@@ -1750,7 +1788,7 @@ function CardioWorkoutPreview({ mode, prescription }) {
         label="Incline (%)"
         metric="gradePercent"
         onExpand={onExpand}
-        phases={phases}
+        phases={stages}
         totalDuration={totalDuration}
       />
     </div>
@@ -1839,6 +1877,33 @@ export function CardioWorkoutEditor({
     if (!selectedExercise) {
       setError("Choose a cardio exercise before saving.");
       return;
+    }
+
+    for (const phase of ["warmup", "cooldown"]) {
+      const startSpeed = values[`${phase}SpeedMph`];
+      const endSpeed = values[`${phase}EndSpeedMph`];
+      const startIncline = values[`${phase}GradePercent`];
+      const endIncline = values[`${phase}EndGradePercent`];
+      const duration = Number(values[`${phase}DurationSeconds`]) || 0;
+      const hasSpeedProgression =
+        endSpeed !== "" &&
+        (startSpeed === "" || Number(startSpeed) !== Number(endSpeed));
+      const hasInclineProgression =
+        endIncline !== "" &&
+        (startIncline === "" || Number(startIncline) !== Number(endIncline));
+
+      if (
+        (endSpeed !== "" && startSpeed === "") ||
+        (endIncline !== "" && startIncline === "")
+      ) {
+        setError(`Set a starting target before adding an end target for ${getPhaseTitle(phase).toLowerCase()}.`);
+        return;
+      }
+
+      if ((hasSpeedProgression || hasInclineProgression) && duration < 60) {
+        setError(`${getPhaseTitle(phase)} needs at least 60 seconds for a progressive target.`);
+        return;
+      }
     }
 
     onSave({
@@ -2127,6 +2192,13 @@ function CardioWorkoutSession({
   const intervalTimerPhaseRef = useRef(null);
   const phaseExecutionRef = useRef({ entries: [], runId: null });
   const externalHeartRateSamplesRef = useRef([]);
+  const timerRunIntervalsRef = useRef({
+    current: {
+      activeElapsedStartSeconds: 0,
+      startedAt: initialStartedAtRef.current,
+    },
+    entries: [],
+  });
   const timerWindowRef = useRef(null);
   const [notes, setNotes] = useState("");
   const [subjectiveFeedback, setSubjectiveFeedback] = useState({
@@ -2286,9 +2358,30 @@ function CardioWorkoutSession({
 
     return actualElapsedBeforeRunSeconds + Math.max(
       0,
-      Math.floor((now - new Date(timerStartedAt).getTime()) / 1000)
+      (now - new Date(timerStartedAt).getTime()) / 1000
     );
   };
+  const closeTimerRunInterval = (now, activeElapsedEndSeconds) => {
+    const current = timerRunIntervalsRef.current.current;
+    if (!current) return;
+
+    timerRunIntervalsRef.current.entries.push({
+      activeElapsedEndSeconds,
+      activeElapsedStartSeconds: current.activeElapsedStartSeconds,
+      endedAt: new Date(now).toISOString(),
+      startedAt: current.startedAt,
+    });
+    timerRunIntervalsRef.current.current = null;
+  };
+  const openTimerRunInterval = (now, activeElapsedStartSeconds) => {
+    timerRunIntervalsRef.current.current = {
+      activeElapsedStartSeconds,
+      startedAt: new Date(now).toISOString(),
+    };
+  };
+  const getTimerRunIntervalSnapshot = () => [
+    ...timerRunIntervalsRef.current.entries.map((entry) => ({ ...entry })),
+  ];
   const elapsedTimerSeconds = getElapsedTimerSeconds(timerNow);
   const isStarted = timerStatus !== "idle";
   const targetMode = getExerciseTargetMode(template.exercise);
@@ -2310,7 +2403,10 @@ function CardioWorkoutSession({
     }
 
     entries.push({
-      actualElapsedStartSeconds: Math.max(0, Math.floor(actualElapsedSeconds)),
+      actualElapsedStartSeconds: Math.max(
+        0,
+        Math.round(actualElapsedSeconds * 1000) / 1000
+      ),
       actualStartedAt: startedAtTimestamp,
       phaseIndex,
     });
@@ -2321,7 +2417,7 @@ function CardioWorkoutSession({
 
     current.actualElapsedEndSeconds = Math.max(
       current.actualElapsedStartSeconds,
-      Math.floor(actualElapsedSeconds)
+      Math.round(actualElapsedSeconds * 1000) / 1000
     );
     current.actualEndedAt = endedAtTimestamp;
   };
@@ -2353,14 +2449,34 @@ function CardioWorkoutSession({
     () => getCardioIntervalTimerState(template.prescription, elapsedTimerSeconds),
     [elapsedTimerSeconds, template.prescription]
   );
+  const prescribedStageSchedule = useMemo(
+    () => getCardioWorkoutStageSchedule(template.prescription),
+    [template.prescription]
+  );
   const intervalPhase = intervalTimerState.phase;
+  const currentStage = prescribedStageSchedule.find(
+    (stage) =>
+      elapsedTimerSeconds >= stage.elapsedStartSeconds &&
+      elapsedTimerSeconds < stage.elapsedEndSeconds
+  ) || null;
+  const nextMeaningfulAdjustment = getNextMeaningfulCardioAdjustment(
+    prescribedStageSchedule,
+    currentStage
+  );
   const intervalTimerLabel = intervalTimerState.completed
     ? "Interval timer"
     : intervalPhase
-      ? `${intervalPhase.label} timer`
+      ? `${intervalPhase.label}${
+          currentStage?.stageCount > 1
+            ? ` · stage ${currentStage.stageIndex + 1} of ${currentStage.stageCount}`
+            : ""
+        } timer`
       : "Interval timer";
   const intervalTimerColor = intervalPhase?.color || "var(--text-muted)";
-  const currentActivity = formatCurrentCardioActivity(intervalPhase, targetMode);
+  const currentActivity = formatCurrentCardioActivity(
+    currentStage ? { ...intervalPhase, target: currentStage.target } : intervalPhase,
+    targetMode
+  );
   const nextPhase = intervalTimerState.completed
     ? null
     : workoutPhases[intervalTimerState.phaseIndex + 1] || null;
@@ -2526,27 +2642,38 @@ function CardioWorkoutSession({
         ? String(intervalTimerState.phaseIndex)
         : "unconfigured";
     const previous = intervalTimerPhaseRef.current;
+    const stagePosition = currentStage?.position ?? null;
 
     if (!previous || previous.runId !== startedAt) {
-      intervalTimerPhaseRef.current = { phaseKey, runId: startedAt };
+      intervalTimerPhaseRef.current = { phaseKey, runId: startedAt, stagePosition };
       return;
     }
 
-    if (previous.phaseKey === phaseKey) return;
+    if (previous.phaseKey === phaseKey && previous.stagePosition === stagePosition) {
+      return;
+    }
 
-    intervalTimerPhaseRef.current = { phaseKey, runId: startedAt };
+    const phaseChanged = previous.phaseKey !== phaseKey;
+    const meaningfulStageChange =
+      previous.stagePosition !== stagePosition && currentStage?.workloadChanges;
+    intervalTimerPhaseRef.current = { phaseKey, runId: startedAt, stagePosition };
     // The final phase stops the timer in the same transition. Keep its
     // boundary alert eligible after that stop so it matches every other phase.
     if (
       phaseKey !== "unconfigured" &&
+      (phaseChanged || meaningfulStageChange) &&
       (timerStatus === "running" || phaseKey === "complete")
     ) {
-      void triggerNativeIntervalBoundaryAlert();
+      void (phaseChanged
+        ? triggerNativeIntervalBoundaryAlert()
+        : triggerNativeStageBoundaryAlert());
     }
   }, [
     intervalPhase,
     intervalTimerState.completed,
     intervalTimerState.phaseIndex,
+    currentStage?.position,
+    currentStage?.workloadChanges,
     startedAt,
     timerStatus,
   ]);
@@ -2558,6 +2685,7 @@ function CardioWorkoutSession({
     const now = Date.now();
     setElapsedBeforeRunSeconds(getElapsedTimerSeconds(now));
     const actualElapsedSeconds = getActualElapsedTimerSeconds(now);
+    closeTimerRunInterval(now, actualElapsedSeconds);
     setActualElapsedBeforeRunSeconds(actualElapsedSeconds);
     setTimerNow(now);
     setTimerStartedAt(null);
@@ -2600,6 +2728,7 @@ function CardioWorkoutSession({
     setTimerStoppedAt(null);
 
     if (isFinalPhase) {
+      closeTimerRunInterval(now, actualElapsedSeconds);
       setTimerStartedAt(null);
       setTimerStoppedAt(timestamp);
       updateMovingDurationFromExecution(getPhaseExecutionSnapshot());
@@ -2635,6 +2764,7 @@ function CardioWorkoutSession({
 
   const resumeTimer = () => {
     const now = new Date();
+    openTimerRunInterval(now.getTime(), actualElapsedBeforeRunSeconds);
     setTimerNow(now.getTime());
     setTimerStartedAt(now.toISOString());
     setTimerStatus("running");
@@ -2652,11 +2782,18 @@ function CardioWorkoutSession({
     setConfirmComplete(false);
     externalHeartRateSamplesRef.current = [];
     phaseExecutionRef.current = { entries: [], runId: null };
+    timerRunIntervalsRef.current = {
+      current: { activeElapsedStartSeconds: 0, startedAt: now.toISOString() },
+      entries: [],
+    };
     setTimerStatus("running");
   };
 
   const endWorkoutWithoutSaving = () => {
     setConfirmExitWorkout(false);
+    if (timerStatus === "running") {
+      closeTimerRunInterval(Date.now(), getActualElapsedTimerSeconds());
+    }
 
     if (canUseNativeAppleHealth()) {
       void stopWatchWorkout().catch(() => {
@@ -2711,6 +2848,7 @@ function CardioWorkoutSession({
         movingDurationIsUserConfirmed: hasManualMovingDurationOverride,
         recoveryPosture,
         subjectiveFeedback,
+        timerRunIntervals: getTimerRunIntervalSnapshot(),
       }
     ));
   };
@@ -3163,7 +3301,24 @@ function CardioWorkoutSession({
             className="app-section-card cardio-next-phase-card"
             style={{ "--next-phase-color": nextPhaseCardColor }}
           >
-            {nextPhase ? (
+            {nextMeaningfulAdjustment ? (
+              <>
+                <span className="cardio-next-phase-card__eyebrow">Next adjustment</span>
+                <strong>{nextMeaningfulAdjustment.parentPhaseLabel}</strong>
+                <span className="cardio-next-phase-card__prescription">
+                  {formatCurrentCardioActivity(
+                    { target: nextMeaningfulAdjustment.target },
+                    targetMode
+                  )}
+                  {` · in ${formatWorkoutTimer(
+                    Math.max(
+                      0,
+                      nextMeaningfulAdjustment.elapsedStartSeconds - elapsedTimerSeconds
+                    )
+                  )}`}
+                </span>
+              </>
+            ) : nextPhase ? (
               <>
                 <span className="cardio-next-phase-card__eyebrow">Next phase</span>
                 <strong>{nextPhase.label}</strong>
