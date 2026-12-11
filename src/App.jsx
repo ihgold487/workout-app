@@ -45,6 +45,7 @@ import {
 import { seedExercises } from "./data/seedExercises";
 import { getRirForPlanWeek } from "./utils/rirPeriodization";
 import { getCloudBackupHealth } from "./utils/cloudBackupHealth";
+import { getCompletedWorkoutSyncScope } from "./sync/completedWorkoutSyncScope";
 import {
   getPlanTotalWeeks,
   isPlanCompleteFromCompletions,
@@ -127,7 +128,6 @@ import {
   getCustomExercises,
   migrateSharedBuiltInDescriptionsToPersonalNotes,
   uploadExercisePreferences,
-  uploadCustomExercises,
 } from "./sync/exerciseCloudSync";
 import { downloadWorkouts, uploadWorkouts } from "./sync/workoutCloudSync";
 import {
@@ -6498,8 +6498,10 @@ export default function App() {
   }
 
   function commitCompletedWorkoutData(updates) {
+    const previousData =
+      currentWorkoutDataRef.current || getCurrentWorkoutData();
     const mergedData = {
-      ...(currentWorkoutDataRef.current || getCurrentWorkoutData()),
+      ...previousData,
       ...updates,
       ownerUserId: localOwnerUserId,
     };
@@ -6510,6 +6512,13 @@ export default function App() {
         mergedData.history
       ),
     };
+    // A selective completion upload is safe only when it is the first queued
+    // change. Existing queued edits must use the full checkpoint so no local
+    // record can be mistaken for already backed up.
+    const completionSyncScope =
+      normalizedSyncDirtyDomainsRef.current.size === 0
+        ? getCompletedWorkoutSyncScope({ previousData, nextData: data })
+        : null;
 
     currentWorkoutDataRef.current = data;
     saveCompletedWorkoutRecovery(data.history[0], data.ownerUserId);
@@ -6522,7 +6531,9 @@ export default function App() {
     ]);
     workoutCompletionSyncHistoryLengthRef.current = data.history.length;
     window.setTimeout(() => {
-      runAutomaticNormalizedSync("workout completion");
+      runAutomaticNormalizedSync("workout completion", {
+        completionSyncScope,
+      });
     }, 0);
     saveLocalWorkoutDataImmediately(data).catch((error) => {
       console.error("Failed to save completed workout immediately:", error);
@@ -6932,6 +6943,10 @@ export default function App() {
 
   async function uploadNormalizedWorkoutData(data, session, domains, options = {}) {
     const domainSet = new Set(domains);
+    const completionSyncScope = options.completionSyncScope || null;
+    const templatesToUpload = completionSyncScope
+      ? completionSyncScope.templates
+      : data.templates;
     const shouldSyncWorkouts =
       domainSet.has("workouts") ||
       domainSet.has("history") ||
@@ -6949,7 +6964,6 @@ export default function App() {
 
     if (domainSet.has("exercisePreferences")) {
       setSyncStatus("Syncing now... uploading exercise preferences.");
-      await uploadCustomExercises(data.exerciseLibrary, session);
       await uploadExercisePreferences(
         data.exerciseLibrary,
         data.exerciseMetadata,
@@ -6957,30 +6971,37 @@ export default function App() {
       );
     }
 
-    if (shouldSyncWorkouts) {
+    if (shouldSyncWorkouts && templatesToUpload.length > 0) {
       setSyncStatus("Syncing now... uploading workouts.");
-      await uploadWorkouts(data.templates, data.exerciseLibrary, session);
+      await uploadWorkouts(templatesToUpload, data.exerciseLibrary, session, {
+        preserveCloudWorkouts: Boolean(completionSyncScope),
+        skipCustomExerciseSync: domainSet.has("exercisePreferences"),
+      });
       workoutsUploaded = true;
     }
 
     if (domainSet.has("history")) {
-      const historyScope = getHistoryForSync(data.history, options.reason);
+      const historyScope = completionSyncScope
+        ? { history: completionSyncScope.history, partial: true }
+        : getHistoryForSync(data.history, options.reason);
 
-      setSyncStatus(
-        `Syncing now... uploading ${historyScope.history.length} completed workout${
-          historyScope.history.length === 1 ? "" : "s"
-        }${historyScope.partial ? " changed since the last sync" : ""}.`
-      );
-      await uploadWorkoutHistory(
-        historyScope.history,
-        data.templates,
-        data.exerciseLibrary,
-        session,
-        {
-          preserveCloudHistory: historyScope.partial,
-          skipWorkoutRefresh: workoutsUploaded,
-        }
-      );
+      if (historyScope.history.length > 0) {
+        setSyncStatus(
+          `Syncing now... uploading ${historyScope.history.length} completed workout${
+            historyScope.history.length === 1 ? "" : "s"
+          }${historyScope.partial ? " changed since the last sync" : ""}.`
+        );
+        await uploadWorkoutHistory(
+          historyScope.history,
+          templatesToUpload,
+          data.exerciseLibrary,
+          session,
+          {
+            preserveCloudHistory: historyScope.partial,
+            skipWorkoutRefresh: workoutsUploaded,
+          }
+        );
+      }
     }
 
     if (domainSet.has("plans")) {
@@ -6988,17 +7009,28 @@ export default function App() {
         data.plans,
         data.history
       );
+      const plansToUpload = completionSyncScope
+        ? reconciledPlans.filter((plan) =>
+            completionSyncScope.plans.some(
+              (scopedPlan) => String(scopedPlan.id) === String(plan.id)
+            )
+          )
+        : reconciledPlans;
 
-      setSyncStatus("Syncing now... uploading plans.");
-      await uploadPlans(
-        reconciledPlans,
-        data.templates,
-        data.exerciseLibrary,
-        session,
-        {
-          skipWorkoutRefresh: workoutsUploaded,
-        }
-      );
+      if (plansToUpload.length > 0) {
+        setSyncStatus("Syncing now... uploading plans.");
+        await uploadPlans(
+          plansToUpload,
+          data.templates,
+          data.exerciseLibrary,
+          session,
+          {
+            preserveCloudPlans: Boolean(completionSyncScope),
+            skipWorkoutRefresh:
+              workoutsUploaded || Boolean(completionSyncScope),
+          }
+        );
+      }
     }
 
     if (domainSet.has("plateInventory")) {
@@ -7170,7 +7202,7 @@ export default function App() {
     );
   }
 
-  async function performNormalizedSync(reason, session) {
+  async function performNormalizedSync(reason, session, options = {}) {
       // The remote write policy can force pull-only sync if outbound writes
       // need to be disabled for a platform or rollout.
       const nativePullOnly = !isRemoteWriteAllowed();
@@ -7191,21 +7223,40 @@ export default function App() {
       const plateInventoryStartRevision = plateInventoryRevisionRef.current;
       const forceUpload = reason === "workout completion";
       const dirtyDomains = [...normalizedSyncDirtyDomainsRef.current];
+      const completionSyncScope =
+        forceUpload && options.completionSyncScope
+          ? options.completionSyncScope
+          : null;
 
       if (reason === "manual") {
         setSyncStatus("Syncing now... checking cloud state.");
       }
 
-      const cloudSummary = await getNormalizedCloudSummary(session);
+      // A new completion already has authoritative local data. Its bounded
+      // upload neither hydrates local state nor seeds plate inventory, so the
+      // broad 19-request inventory scan would only delay the backup.
+      const cloudSummary = completionSyncScope
+        ? null
+        : await getNormalizedCloudSummary(session);
       const shouldSeedPlateInventory =
+        !completionSyncScope &&
         cloudSummary.plateInventory === 0 &&
         hasConfiguredPlateInventory(plateInventoryRef.current);
       const uploadDomains = forceUpload
-        ? ["workouts", "history", "plans"]
+        ? [
+            ...new Set([
+              ...dirtyDomains,
+              "exercisePreferences",
+              "workouts",
+              "history",
+              "plans",
+            ]),
+          ]
         : shouldSeedPlateInventory
           ? [...new Set([...dirtyDomains, "plateInventory"])]
           : dirtyDomains;
       const shouldHydrateFirst =
+        !completionSyncScope &&
         !hasLocalNormalizedUserData(data) &&
         hasNormalizedCloudData(cloudSummary) &&
         !shouldSeedPlateInventory;
@@ -7223,6 +7274,7 @@ export default function App() {
         }
 
         await uploadNormalizedWorkoutData(data, session, uploadDomains, {
+          completionSyncScope,
           reason,
         });
       }
@@ -7308,7 +7360,7 @@ export default function App() {
       );
   }
 
-  async function runAutomaticNormalizedSync(reason = "auto") {
+  async function runAutomaticNormalizedSync(reason = "auto", options = {}) {
     const session = authSessionRef.current || authSession;
     const unavailableReason = getAutomaticSyncUnavailableReason(session);
 
@@ -7351,7 +7403,7 @@ export default function App() {
 
     try {
       await withTimeout(
-        performNormalizedSync(reason, session),
+        performNormalizedSync(reason, session, options),
         NORMALIZED_SYNC_TIMEOUT_MS,
         "Sync timed out. Check your connection and try Sync Now again."
       );

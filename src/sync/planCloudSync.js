@@ -480,9 +480,11 @@ export async function uploadPlans(
     });
   }
 
-  const removedPlanIds = cloudPlans
-    .filter((plan) => !sourceKeys.includes(plan.source_key))
-    .map((plan) => plan.id);
+  const removedPlanIds = options.preserveCloudPlans
+    ? []
+    : cloudPlans
+        .filter((plan) => !sourceKeys.includes(plan.source_key))
+        .map((plan) => plan.id);
 
   if (removedPlanIds.length > 0) {
     const { error } = await supabase

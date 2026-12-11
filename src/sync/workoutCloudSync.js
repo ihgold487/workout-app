@@ -344,7 +344,12 @@ function cloudWorkoutToLocal(workout, exercises, existingTemplate) {
   };
 }
 
-export async function uploadWorkouts(templates, exerciseLibrary, session) {
+export async function uploadWorkouts(
+  templates,
+  exerciseLibrary,
+  session,
+  options = {}
+) {
   const blockedResult = skipBlockedRemoteWrite("workout push", {
     removedExercises: 0,
     removedSets: 0,
@@ -360,7 +365,9 @@ export async function uploadWorkouts(templates, exerciseLibrary, session) {
   const userId = session.user.id;
 
   // Keep custom exercise rows current before planned workouts reference them.
-  await uploadCustomExercises(exerciseLibrary, session);
+  if (!options.skipCustomExerciseSync) {
+    await uploadCustomExercises(exerciseLibrary, session);
+  }
 
   const customExerciseIds = await loadCustomExerciseIdMap(userId);
   const workoutRecords = templates.map((template) =>
@@ -498,9 +505,11 @@ export async function uploadWorkouts(templates, exerciseLibrary, session) {
     throw existingWorkoutError;
   }
 
-  const removedWorkoutIds = existingWorkouts
-    .filter((workout) => !sourceKeys.includes(workout.source_key))
-    .map((workout) => workout.id);
+  const removedWorkoutIds = options.preserveCloudWorkouts
+    ? []
+    : existingWorkouts
+        .filter((workout) => !sourceKeys.includes(workout.source_key))
+        .map((workout) => workout.id);
 
   if (removedWorkoutIds.length > 0) {
     const { error } = await supabase
