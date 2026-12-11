@@ -2535,7 +2535,12 @@ function CardioWorkoutSession({
     if (previous.phaseKey === phaseKey) return;
 
     intervalTimerPhaseRef.current = { phaseKey, runId: startedAt };
-    if (timerStatus === "running" && phaseKey !== "unconfigured") {
+    // The final phase stops the timer in the same transition. Keep its
+    // boundary alert eligible after that stop so it matches every other phase.
+    if (
+      phaseKey !== "unconfigured" &&
+      (timerStatus === "running" || phaseKey === "complete")
+    ) {
       void triggerNativeIntervalBoundaryAlert();
     }
   }, [
@@ -2546,7 +2551,10 @@ function CardioWorkoutSession({
     timerStatus,
   ]);
 
-  const pauseOrStopTimer = (nextStatus, { openCompletionDetails = false } = {}) => {
+  const pauseOrStopTimer = (
+    nextStatus,
+    { openCompletionDetails = false, openWorkoutControls = false } = {}
+  ) => {
     const now = Date.now();
     setElapsedBeforeRunSeconds(getElapsedTimerSeconds(now));
     const actualElapsedSeconds = getActualElapsedTimerSeconds(now);
@@ -2563,14 +2571,19 @@ function CardioWorkoutSession({
           // The phone timer remains usable when the paired Watch is unavailable.
         });
       }
-      if (openCompletionDetails) setCompletionDetailsOpen(true);
+      if (openWorkoutControls) {
+        setCompletionDetailsOpen(false);
+        setWorkoutControlsOpen(true);
+      } else if (openCompletionDetails) {
+        setCompletionDetailsOpen(true);
+      }
     }
     setTimerStatus(nextStatus);
   };
 
   const advanceToNextPhase = () => {
     if (!intervalPhase || intervalTimerState.completed) {
-      pauseOrStopTimer("stopped", { openCompletionDetails: true });
+      pauseOrStopTimer("stopped", { openWorkoutControls: true });
       return;
     }
 
@@ -2591,7 +2604,8 @@ function CardioWorkoutSession({
       setTimerStoppedAt(timestamp);
       updateMovingDurationFromExecution(getPhaseExecutionSnapshot());
       setTimerStatus("stopped");
-      setCompletionDetailsOpen(true);
+      setCompletionDetailsOpen(false);
+      setWorkoutControlsOpen(true);
       if (canUseNativeAppleHealth()) {
         void stopWatchWorkout().catch(() => {
           // The phone timer remains usable when the paired Watch is unavailable.
@@ -2604,6 +2618,20 @@ function CardioWorkoutSession({
     setTimerStartedAt(new Date(now).toISOString());
     setTimerStatus("running");
   };
+
+  useEffect(() => {
+    if (
+      timerStatus !== "running" ||
+      !intervalTimerState.completed ||
+      workoutPhases.length === 0
+    ) {
+      return;
+    }
+
+    pauseOrStopTimer("stopped", { openWorkoutControls: true });
+    // This transition is intentionally driven by the final phase boundary.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intervalTimerState.completed, timerStatus, workoutPhases.length]);
 
   const resumeTimer = () => {
     const now = new Date();
