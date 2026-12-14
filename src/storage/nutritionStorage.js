@@ -11,6 +11,10 @@ import {
   upsertBodyWeightEntry,
   upsertWaistCircumferenceEntry,
 } from "../sync/bodyMeasurementCloudSync";
+import {
+  deleteBloodPressureSession,
+  upsertBloodPressureSession,
+} from "../sync/bloodPressureCloudSync";
 import { upsertNutritionTarget } from "../sync/nutritionTargetCloudSync";
 import { upsertCreatineReminderSettings } from "../sync/creatineReminderCloudSync";
 import {
@@ -361,6 +365,32 @@ export async function queueWaistCircumferenceDelete(userId, entryDate) {
   notifyNutritionOutboxQueued();
 }
 
+export async function queueBloodPressureUpsert(userId, session) {
+  if (!userId || !session?.id) return;
+
+  await db.nutritionOutbox.put({
+    id: `${userId}:blood-pressure:${session.id}`,
+    operation: "blood-pressure-upsert",
+    session,
+    updatedAt: new Date().toISOString(),
+    userId,
+  });
+  notifyNutritionOutboxQueued();
+}
+
+export async function queueBloodPressureDelete(userId, sessionId) {
+  if (!userId || !sessionId) return;
+
+  await db.nutritionOutbox.put({
+    id: `${userId}:blood-pressure:${sessionId}`,
+    operation: "blood-pressure-delete",
+    sessionId,
+    updatedAt: new Date().toISOString(),
+    userId,
+  });
+  notifyNutritionOutboxQueued();
+}
+
 export async function queueNutritionTargetUpsert(userId, target) {
   if (!userId || !target?.date) return;
 
@@ -478,6 +508,10 @@ async function flushNutritionOutboxUnlocked(userId, session) {
         result = await deleteWaistCircumferenceEntry(item.entryDate, session);
       } else if (item.operation === "waist-circumference-upsert") {
         result = await upsertWaistCircumferenceEntry(item.entry, session);
+      } else if (item.operation === "blood-pressure-delete") {
+        result = await deleteBloodPressureSession(item.sessionId, session);
+      } else if (item.operation === "blood-pressure-upsert") {
+        result = await upsertBloodPressureSession(item.session, session);
       } else if (item.operation === "nutrition-target-upsert") {
         result = await upsertNutritionTarget(item.target, session);
       } else if (item.operation === "creatine-reminder-settings-upsert") {

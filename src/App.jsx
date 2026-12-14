@@ -163,6 +163,7 @@ import { saveNutritionCompatibilityEntries } from "./storage/nutritionCompatibil
 import { findNutritionEntriesMissingFrom } from "./storage/nutritionIntegrity";
 import { getNormalizedCloudSummary } from "./sync/normalizedCloudSummary";
 import { downloadBodyMeasurementEntries } from "./sync/bodyMeasurementCloudSync";
+import { downloadBloodPressureSessions } from "./sync/bloodPressureCloudSync";
 import { downloadNutritionTargets } from "./sync/nutritionTargetCloudSync";
 import {
   isRemoteWriteAllowed,
@@ -751,6 +752,7 @@ const PENDING_SYNC_MAX_AGE_MS = 60 * 60 * 1000;
 const PENDING_SYNC_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const BODY_WEIGHT_LOG_KEY = "bodyWeightLogEntries";
 const WAIST_CIRCUMFERENCE_LOG_KEY = "waistCircumferenceLogEntries";
+const BLOOD_PRESSURE_LOG_KEY = "bloodPressureSessions";
 const DAILY_CALORIE_GOAL_KEY = "dailyCalorieGoal";
 const DAILY_CALORIE_GOAL_HISTORY_KEY = "dailyCalorieGoalHistory";
 
@@ -787,6 +789,7 @@ function saveLocalArray(key, entries) {
 function preservePendingNutritionSupportChanges(
   bodyWeights,
   waistCircumferences,
+  bloodPressureSessions,
   targets,
   pendingItems
 ) {
@@ -798,6 +801,9 @@ function preservePendingNutritionSupportChanges(
   );
   const waistCircumferencesByDate = new Map(
     (waistCircumferences || []).map((entry) => [entry.date, entry])
+  );
+  const bloodPressureSessionsById = new Map(
+    (bloodPressureSessions || []).map((session) => [session.id, session])
   );
 
   pendingItems.forEach((item) => {
@@ -812,6 +818,10 @@ function preservePendingNutritionSupportChanges(
       item.entry?.date
     ) {
       waistCircumferencesByDate.set(item.entry.date, item.entry);
+    } else if (item.operation === "blood-pressure-delete") {
+      bloodPressureSessionsById.delete(item.sessionId);
+    } else if (item.operation === "blood-pressure-upsert" && item.session?.id) {
+      bloodPressureSessionsById.set(item.session.id, item.session);
     } else if (
       item.operation === "nutrition-target-upsert" &&
       item.target?.date
@@ -826,6 +836,9 @@ function preservePendingNutritionSupportChanges(
     ),
     waistCircumferences: [...waistCircumferencesByDate.values()].sort((a, b) =>
       String(a.date).localeCompare(String(b.date))
+    ),
+    bloodPressureSessions: [...bloodPressureSessionsById.values()].sort((a, b) =>
+      String(a.recordedAt).localeCompare(String(b.recordedAt))
     ),
     targets: [...targetsByDate.values()].sort((a, b) =>
       String(a.date).localeCompare(String(b.date))
@@ -5846,14 +5859,16 @@ export default function App() {
         // Body weight and calorie targets are small domains. Reconcile them
         // only at cold startup/login, after their queued writes are flushed.
         if (nutritionStartupHydratedUserRef.current !== userId) {
-          const [bodyMeasurements, calorieTargets] = await Promise.all([
+          const [bodyMeasurements, bloodPressureSessions, calorieTargets] = await Promise.all([
             downloadBodyMeasurementEntries(authSession),
+            downloadBloodPressureSessions(authSession),
             downloadNutritionTargets(authSession),
           ]);
           const pendingItems = await getNutritionOutbox(userId);
           const preserved = preservePendingNutritionSupportChanges(
             bodyMeasurements.bodyWeightEntries,
             bodyMeasurements.waistCircumferenceEntries,
+            bloodPressureSessions,
             calorieTargets,
             pendingItems
           );
@@ -5862,6 +5877,10 @@ export default function App() {
           saveLocalArray(
             WAIST_CIRCUMFERENCE_LOG_KEY,
             preserved.waistCircumferences
+          );
+          saveLocalArray(
+            BLOOD_PRESSURE_LOG_KEY,
+            preserved.bloodPressureSessions
           );
           saveLocalArray(
             getDailyCalorieGoalHistoryStorageKey(userId),
@@ -6144,14 +6163,16 @@ export default function App() {
       if (pull) {
         setCalendarNutritionEntries(result.entries);
         saveLocalArray(getNutritionLogStorageKey(userId), result.entries);
-        const [bodyMeasurements, calorieTargets] = await Promise.all([
+        const [bodyMeasurements, bloodPressureSessions, calorieTargets] = await Promise.all([
           downloadBodyMeasurementEntries(authSession),
+          downloadBloodPressureSessions(authSession),
           downloadNutritionTargets(authSession),
         ]);
         const pendingItems = await getNutritionOutbox(userId);
         const preserved = preservePendingNutritionSupportChanges(
           bodyMeasurements.bodyWeightEntries,
           bodyMeasurements.waistCircumferenceEntries,
+          bloodPressureSessions,
           calorieTargets,
           pendingItems
         );
@@ -6160,6 +6181,10 @@ export default function App() {
         saveLocalArray(
           WAIST_CIRCUMFERENCE_LOG_KEY,
           preserved.waistCircumferences
+        );
+        saveLocalArray(
+          BLOOD_PRESSURE_LOG_KEY,
+          preserved.bloodPressureSessions
         );
         saveLocalArray(
           getDailyCalorieGoalHistoryStorageKey(userId),

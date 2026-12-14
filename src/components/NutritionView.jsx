@@ -19,6 +19,7 @@ import {
   ChevronUp,
   Clock3,
   Coffee,
+  HeartPulse,
   Library,
   Plus,
   Ruler,
@@ -34,6 +35,7 @@ import {
   X,
 } from "lucide-react";
 import BodyWeightSheet from "./BodyWeightSheet";
+import BloodPressureSheet from "./BloodPressureSheet";
 import WeightPickerModal from "./WeightPickerModal";
 import { AppPageHeader } from "./ui/AppSurface";
 import NutritionBowlIcon from "./ui/NutritionBowlIcon";
@@ -45,6 +47,8 @@ import {
   persistNutritionEntries,
   queueBodyWeightDelete,
   queueBodyWeightUpsert,
+  queueBloodPressureDelete,
+  queueBloodPressureUpsert,
   queueWaistCircumferenceDelete,
   queueWaistCircumferenceUpsert,
   queueCreatineReminderSettingsUpsert,
@@ -52,6 +56,12 @@ import {
   queueNutritionTargetUpsert,
   queueNutritionUpserts,
 } from "../storage/nutritionStorage";
+import {
+  formatBloodPressureReading,
+  getBloodPressureAverage,
+  getBloodPressureSessionDate,
+  getLatestBloodPressureSession,
+} from "../utils/bloodPressure";
 import { downloadCreatineReminderSettings } from "../sync/creatineReminderCloudSync";
 import { saveNutritionCompatibilityEntries } from "../storage/nutritionCompatibilityStorage";
 import { isSupabaseConfigured, supabase } from "../sync/supabaseClient";
@@ -67,6 +77,7 @@ import { triggerNativePickerSelectionHaptic } from "../native/pickerHaptics";
 const NUTRITION_LOG_KEY = "nutritionLogEntries";
 const BODY_WEIGHT_LOG_KEY = "bodyWeightLogEntries";
 const WAIST_CIRCUMFERENCE_LOG_KEY = "waistCircumferenceLogEntries";
+const BLOOD_PRESSURE_LOG_KEY = "bloodPressureSessions";
 const DAILY_CALORIE_GOAL_KEY = "dailyCalorieGoal";
 const DAILY_CALORIE_GOAL_HISTORY_KEY = "dailyCalorieGoalHistory";
 const CALORIE_CHART_SETTINGS_STORAGE_KEY = "calorieChartSettings";
@@ -454,6 +465,20 @@ function readWaistCircumferenceEntries() {
 
 function saveWaistCircumferenceEntries(entries) {
   localStorage.setItem(WAIST_CIRCUMFERENCE_LOG_KEY, JSON.stringify(entries));
+}
+
+function readBloodPressureSessions() {
+  try {
+    const sessions = JSON.parse(localStorage.getItem(BLOOD_PRESSURE_LOG_KEY) || "[]");
+    return Array.isArray(sessions) ? sessions : [];
+  } catch (error) {
+    console.error("Failed to load blood-pressure sessions:", error);
+    return [];
+  }
+}
+
+function saveBloodPressureSessions(sessions) {
+  localStorage.setItem(BLOOD_PRESSURE_LOG_KEY, JSON.stringify(sessions));
 }
 
 function readNutritionAddMeal(storageKey = NUTRITION_ADD_MEAL_KEY) {
@@ -3498,6 +3523,7 @@ function CalorieHistorySheet({
 
 function NutritionDateCalendar({
   bodyWeightEntries = [],
+  bloodPressureSessions = [],
   entries = [],
   onSelectDate,
   selectedDate,
@@ -3523,6 +3549,10 @@ function NutritionDateCalendar({
     () =>
       new Set(bodyWeightEntries.map((entry) => entry.date).filter(Boolean)),
     [bodyWeightEntries]
+  );
+  const bloodPressureDates = useMemo(
+    () => new Set(bloodPressureSessions.map(getBloodPressureSessionDate).filter(Boolean)),
+    [bloodPressureSessions]
   );
   const weekStart = startOfMondayWeek(today);
   const weekDays = Array.from({ length: 7 }, (_, index) => {
@@ -3692,6 +3722,9 @@ function NutritionDateCalendar({
                       }}
                     />
                   )}
+                  {bloodPressureDates.has(dateKey) && (
+                    <HeartPulse color="#c62828" fill="#c62828" size={10} strokeWidth={2.4} />
+                  )}
                 </span>
               </span>
             );
@@ -3850,6 +3883,9 @@ function NutritionDateCalendar({
                           width: "8px",
                         }}
                       />
+                    )}
+                    {date && bloodPressureDates.has(dateKey) && (
+                      <HeartPulse color={selected ? "#fff" : "#c62828"} fill={selected ? "#fff" : "#c62828"} size={10} strokeWidth={2.4} />
                     )}
                   </span>
                 </button>
@@ -4160,6 +4196,9 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
   const [waistCircumferenceEntries, setWaistCircumferenceEntries] = useState(
     readWaistCircumferenceEntries
   );
+  const [bloodPressureSessions, setBloodPressureSessions] = useState(
+    readBloodPressureSessions
+  );
   const [dailyCalorieGoal, setDailyCalorieGoal] = useState(() =>
     readDailyCalorieGoal(dailyCalorieGoalStorageKey)
   );
@@ -4211,6 +4250,7 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
   const [waistSheetOpen, setWaistSheetOpen] = useState(false);
   const [waistPickerOpen, setWaistPickerOpen] = useState(false);
   const [waistPickerRequest, setWaistPickerRequest] = useState(null);
+  const [bloodPressureSheetOpen, setBloodPressureSheetOpen] = useState(false);
 
   useEffect(() => {
     if (openBodyWeightRequest) {
@@ -4568,6 +4608,21 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
       [...waistCircumferenceEntries].sort((a, b) => b.date.localeCompare(a.date))[0] ||
       null,
     [waistCircumferenceEntries]
+  );
+  const latestBloodPressureSession = useMemo(
+    () => getLatestBloodPressureSession(bloodPressureSessions),
+    [bloodPressureSessions]
+  );
+  const latestBloodPressureAverage = useMemo(
+    () => getBloodPressureAverage(latestBloodPressureSession?.readings),
+    [latestBloodPressureSession]
+  );
+  const selectedDateBloodPressureSessions = useMemo(
+    () =>
+      bloodPressureSessions
+        .filter((session) => getBloodPressureSessionDate(session) === selectedDate)
+        .sort((left, right) => String(right.recordedAt).localeCompare(String(left.recordedAt))),
+    [bloodPressureSessions, selectedDate]
   );
   const totals = useMemo(() => totalEntries(dayEntries), [dayEntries]);
   const mealGroups = useMemo(
@@ -5401,6 +5456,11 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
   function updateWaistCircumferenceEntries(nextEntries) {
     setWaistCircumferenceEntries(nextEntries);
     saveWaistCircumferenceEntries(nextEntries);
+  }
+
+  function updateBloodPressureSessions(nextSessions) {
+    setBloodPressureSessions(nextSessions);
+    saveBloodPressureSessions(nextSessions);
   }
 
   function buildEntryPayload(entryId = Date.now()) {
@@ -7031,6 +7091,42 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
     }
   }
 
+  async function saveBloodPressureSession(nextSession) {
+    const nextSessions = [
+      ...bloodPressureSessions.filter((session) => session.id !== nextSession.id),
+      nextSession,
+    ].sort((left, right) =>
+      String(left.recordedAt).localeCompare(String(right.recordedAt))
+    );
+    updateBloodPressureSessions(nextSessions);
+
+    if (!session?.user?.id || !isSupabaseConfigured) return;
+
+    try {
+      await queueBloodPressureUpsert(session.user.id, nextSession);
+      setWeightSyncStatus("");
+    } catch (error) {
+      console.error("Failed to queue blood pressure:", error);
+      setWeightSyncStatus("Blood pressure saved locally; sync queue failed.");
+    }
+  }
+
+  async function removeBloodPressureSession(sessionId) {
+    updateBloodPressureSessions(
+      bloodPressureSessions.filter((session) => session.id !== sessionId)
+    );
+
+    if (!session?.user?.id || !isSupabaseConfigured) return;
+
+    try {
+      await queueBloodPressureDelete(session.user.id, sessionId);
+      setWeightSyncStatus("");
+    } catch (error) {
+      console.error("Failed to queue blood-pressure deletion:", error);
+      setWeightSyncStatus("Blood pressure deleted locally; sync queue failed.");
+    }
+  }
+
   function toggleDailyCreatine() {
     if (creatineAutoDetected) {
       return;
@@ -7315,6 +7411,58 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
             minWidth: "34px",
             padding: 0,
           }}
+          type="button"
+        >
+          <Plus size={18} />
+        </button>
+      </section>
+
+
+      <section
+        className="nutrition-view__utility-card"
+        aria-label="Blood pressure"
+        onClick={() => setBloodPressureSheetOpen(true)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            setBloodPressureSheetOpen(true);
+          }
+        }}
+        role="button"
+        style={{
+          alignItems: "center",
+          background: "var(--surface-raised)",
+          border: "1px solid var(--border)",
+          borderRadius: "14px",
+          cursor: "pointer",
+          display: "grid",
+          gap: "10px",
+          gridTemplateColumns: "auto auto minmax(0, 1fr) auto",
+          padding: "10px 12px",
+        }}
+        tabIndex={0}
+      >
+        <HeartPulse size={20} color="#c62828" />
+        <strong>Blood pressure</strong>
+        <span
+          style={{
+            color: latestBloodPressureAverage ? "var(--text-h)" : "var(--text-muted)",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {latestBloodPressureAverage
+            ? `${formatBloodPressureReading(latestBloodPressureAverage)} · ${latestBloodPressureSession.readings.length} readings`
+            : "No blood pressure logged"}
+        </span>
+        <button
+          aria-label="Add blood-pressure session"
+          onClick={(event) => {
+            event.stopPropagation();
+            setBloodPressureSheetOpen(true);
+          }}
+          style={{ alignItems: "center", display: "inline-flex", justifyContent: "center", minHeight: "34px", minWidth: "34px", padding: 0 }}
           type="button"
         >
           <Plus size={18} />
@@ -7650,6 +7798,16 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
         />
       )}
 
+      {bloodPressureSheetOpen && (
+        <BloodPressureSheet
+          initialDate={selectedDate}
+          onClose={() => setBloodPressureSheetOpen(false)}
+          onDelete={removeBloodPressureSession}
+          onSave={saveBloodPressureSession}
+          sessions={bloodPressureSessions}
+        />
+      )}
+
       <WeightPickerModal
         increment={0.1}
         isOpen={weightPickerOpen || Boolean(weightPickerRequest)}
@@ -7843,11 +8001,44 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
             <div className="nutrition-view__calendar">
               <NutritionDateCalendar
                 bodyWeightEntries={bodyWeightEntries}
+                bloodPressureSessions={bloodPressureSessions}
                 entries={entries}
                 selectedDate={selectedDate}
                 onSelectDate={setSelectedDate}
               />
             </div>
+
+            {selectedDateBloodPressureSessions.length > 0 && (
+              <section
+                aria-label="Blood pressure for selected day"
+                style={{
+                  background: "color-mix(in srgb, #c62828 8%, var(--surface-raised))",
+                  border: "1px solid color-mix(in srgb, #c62828 28%, var(--border))",
+                  borderRadius: "10px",
+                  display: "grid",
+                  gap: "8px",
+                  padding: "10px",
+                }}
+              >
+                <span style={{ alignItems: "center", display: "inline-flex", gap: "6px" }}>
+                  <HeartPulse color="#c62828" size={18} />
+                  <strong>Blood pressure</strong>
+                </span>
+                {selectedDateBloodPressureSessions.map((session) => {
+                  const average = getBloodPressureAverage(session.readings);
+                  const time = new Date(session.recordedAt);
+                  return (
+                    <span key={session.id} style={{ color: "var(--text-muted)", fontSize: "13px" }}>
+                      <strong style={{ color: "var(--text-h)" }}>{formatBloodPressureReading(average)} average</strong>
+                      {Number.isFinite(time.getTime())
+                        ? ` · ${time.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+                        : ""}
+                      {` · ${session.readings.map(formatBloodPressureReading).join(", ")}`}
+                    </span>
+                  );
+                })}
+              </section>
+            )}
 
             <section
               className="nutrition-view__macro-summary"
