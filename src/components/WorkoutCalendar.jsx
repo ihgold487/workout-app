@@ -6,6 +6,7 @@ import {
   Coffee,
   Copy,
   Dumbbell,
+  Heart,
   Pencil,
   Play,
   Scale,
@@ -40,7 +41,7 @@ const BASE_MEAL_OPTIONS = [
 const DEFAULT_MEAL = "breakfast";
 const DEFAULT_SNACK_MEAL = "snack-1";
 const RIR_PICKER_VALUES = Array.from({ length: 13 }, (_, index) => index * 0.5);
-const CARDIO_WORKOUT_COLOR = "#4c9ed9";
+const CARDIO_WORKOUT_COLOR = "#d32f2f";
 
 function getCompletedWorkoutDurationSeconds(workout) {
   const duration = Number(
@@ -1780,15 +1781,16 @@ export default function WorkoutCalendar({
         />
       )}
       {summary.cardioWorkouts.length > 0 && (
-        <span
+        <Heart
           style={{
-            background: CARDIO_WORKOUT_COLOR,
-            borderRadius: "999px",
-            height: "8px",
             marginLeft: "-1px",
             marginRight: "-1px",
-            width: "8px",
           }}
+          aria-hidden="true"
+          color={CARDIO_WORKOUT_COLOR}
+          fill={CARDIO_WORKOUT_COLOR}
+          size={10}
+          strokeWidth={2.5}
         />
       )}
       {summary.bodyWeight && (
