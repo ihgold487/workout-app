@@ -55,3 +55,23 @@ test("cloud backup health distinguishes checking, synced, and local-only states"
   assert.deepEqual(getCloudBackupHealth({ signedIn: true }), { state: "synced" });
   assert.deepEqual(getCloudBackupHealth(), { state: "local" });
 });
+
+test("cloud backup health retains a confirmed backup during a non-writing check", () => {
+  assert.deepEqual(
+    getCloudBackupHealth({
+      lastNormalizedSyncAt: "2026-12-11T12:00:00.000Z",
+      signedIn: true,
+      syncStatus: "Auto sync startup...",
+    }),
+    { state: "synced" }
+  );
+  assert.deepEqual(
+    getCloudBackupHealth({
+      lastNormalizedSyncAt: "2026-12-11T12:00:00.000Z",
+      normalizedSyncDirtyDomains: ["history"],
+      signedIn: true,
+      syncStatus: "Syncing now... uploading completed workouts.",
+    }),
+    { state: "pending" }
+  );
+});

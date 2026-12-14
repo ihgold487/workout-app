@@ -44,7 +44,10 @@ import {
 } from "lucide-react";
 import { seedExercises } from "./data/seedExercises";
 import { getRirForPlanWeek } from "./utils/rirPeriodization";
-import { getCloudBackupHealth } from "./utils/cloudBackupHealth";
+import {
+  getCloudBackupHealth,
+  isCloudBackupCheckInProgress,
+} from "./utils/cloudBackupHealth";
 import { getCompletedWorkoutSyncScope } from "./sync/completedWorkoutSyncScope";
 import {
   getPlanTotalWeeks,
@@ -7228,8 +7231,23 @@ export default function App() {
           ? options.completionSyncScope
           : null;
 
+      // Sync Now is a safe, local-to-cloud backup action. When this device
+      // already has established workout data and nothing is queued, there is
+      // nothing to upload. Do not make the user wait on the broad cloud
+      // inventory; Pull Latest remains the explicit reconciliation action.
+      if (
+        reason === "manual" &&
+        dirtyDomains.length === 0 &&
+        hasLocalNormalizedUserData(data)
+      ) {
+        setSyncStatus(
+          "No local workout changes are queued for backup. Use Pull Latest to refresh from the cloud."
+        );
+        return;
+      }
+
       if (reason === "manual") {
-        setSyncStatus("Syncing now... checking cloud state.");
+        setSyncStatus("Syncing now... preparing queued local changes.");
       }
 
       // A new completion already has authoritative local data. Its bounded
@@ -7282,8 +7300,7 @@ export default function App() {
       const shouldDownload =
         nativePullOnly ||
         shouldHydrateFirst ||
-        reason === "startup" ||
-        reason === "manual";
+        reason === "startup";
 
       if (!shouldDownload) {
         if (
@@ -7310,7 +7327,7 @@ export default function App() {
       }
 
       if (reason === "manual") {
-        setSyncStatus("Syncing now... pulling latest cloud data.");
+        setSyncStatus("Syncing now... refreshing local backup state.");
       }
 
       const downloaded = await downloadNormalizedWorkoutData(
@@ -11202,6 +11219,7 @@ export default function App() {
     const signedIn = Boolean(authSession?.user?.id);
     const hasPendingApprovals = signedIn && pendingApprovalCount > 0;
     const backupHealth = getCloudBackupHealth({
+      lastNormalizedSyncAt,
       normalizedSyncDirtyDomains,
       nutritionPending: nutritionSettingsPending,
       nutritionStatus: nutritionSettingsStatus,
@@ -12273,6 +12291,7 @@ export default function App() {
       scheduled: "Advance reminders are scheduled for this development build.",
     }[provisioningReminderStatus];
     const cloudBackupHealth = getCloudBackupHealth({
+      lastNormalizedSyncAt,
       normalizedSyncDirtyDomains,
       nutritionPending: nutritionSettingsPending,
       nutritionStatus: nutritionSettingsStatus,
@@ -12282,6 +12301,9 @@ export default function App() {
     const normalizedQueuedDomains = normalizedSyncDirtyDomains.map(
       (domain) => NORMALIZED_SYNC_DOMAIN_LABELS[domain] || domain
     );
+    const cloudBackupCheckInProgress =
+      cloudBackupHealth.state === "synced" &&
+      isCloudBackupCheckInProgress(syncStatus);
     const cloudBackupPresentation = {
       attention: {
         color: "var(--danger-text)",
@@ -12331,7 +12353,11 @@ export default function App() {
           : cloudBackupHealth.state === "synced"
             ? `Last confirmed workout backup: ${formatLastNormalizedSyncAt(
                 lastNormalizedSyncAt
-              )}.`
+              )}.${
+                cloudBackupCheckInProgress
+                  ? " A cloud refresh is also running."
+                  : ""
+              }`
             : "";
 
     function updateTargetAttributeDefault(attribute, value) {
@@ -14914,6 +14940,7 @@ export default function App() {
   )[0] || null;
   const historySyncPending = normalizedSyncDirtyDomains.includes("history");
   const homeCloudBackupHealth = getCloudBackupHealth({
+    lastNormalizedSyncAt,
     normalizedSyncDirtyDomains,
     nutritionPending: nutritionSettingsPending,
     nutritionStatus: nutritionSettingsStatus,

@@ -6,7 +6,12 @@ function isNutritionBackgroundCheckFailure(status) {
   return /^nutrition background check failed:/i.test(String(status || ""));
 }
 
+export function isCloudBackupCheckInProgress(syncStatus = "") {
+  return /^(?:auto sync|syncing now|pulling latest)/i.test(syncStatus);
+}
+
 export function getCloudBackupHealth({
+  lastNormalizedSyncAt = "",
   nutritionPending = 0,
   nutritionStatus = "",
   normalizedSyncDirtyDomains = [],
@@ -17,7 +22,10 @@ export function getCloudBackupHealth({
     return { state: "local" };
   }
 
-  const checking = /^(?:auto sync|syncing now|pulling latest)/i.test(syncStatus);
+  const checking = isCloudBackupCheckInProgress(syncStatus);
+  const hasConfirmedNormalizedSync = Number.isFinite(
+    Date.parse(lastNormalizedSyncAt || "")
+  );
   const normalizedFailure = hasFailureStatus(syncStatus);
   const nutritionFailure = hasFailureStatus(nutritionStatus);
   const nutritionBackgroundCheckFailure =
@@ -50,12 +58,14 @@ export function getCloudBackupHealth({
     return { failureSource: "nutrition", state: "warning" };
   }
 
-  if (checking) {
-    return { state: "checking" };
-  }
-
   if (hasNormalizedChanges || hasNutritionChanges) {
     return { state: "pending" };
+  }
+
+  // A background check does not make a previously confirmed backup unsafe.
+  // Keep that durable health state visible while the operational check runs.
+  if (checking && !hasConfirmedNormalizedSync) {
+    return { state: "checking" };
   }
 
   return { state: "synced" };
