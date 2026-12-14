@@ -3744,6 +3744,7 @@ export function CompletedCardioWorkoutSheet({
   };
 
   const results = workout.results || {};
+  const targetMode = getExerciseTargetMode(workout.exercise);
   const heartRate = results.heartRate || null;
   const coolDownHeartRate = results.coolDownHeartRate || null;
   const heartRateTimelineSamples = [
@@ -3931,6 +3932,24 @@ export function CompletedCardioWorkoutSheet({
           <div style={{ marginTop: "4px" }}>
             {getCardioWorkoutSummary(workout)}
           </div>
+        </div>
+
+        <div
+          className="cardio-preview"
+          style={{
+            background: "var(--surface-muted)",
+            border: "1px solid var(--border)",
+            borderRadius: "10px",
+            display: "grid",
+            gap: "10px",
+            padding: "10px",
+          }}
+        >
+          <strong>Prescription timeline</strong>
+          <CardioWorkoutPreview
+            mode={targetMode}
+            prescription={workout.prescription}
+          />
         </div>
 
         <div>
