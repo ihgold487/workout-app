@@ -46,6 +46,7 @@ import { exportJsonFile } from "../native/jsonFileExport";
 import {
   triggerNativeIntervalBoundaryAlert,
   triggerNativeStageBoundaryAlert,
+  triggerNativeWorkoutCompletionAlert,
   triggerNativeWarningHaptic,
 } from "../native/pickerHaptics";
 import {
@@ -2657,16 +2658,19 @@ function CardioWorkoutSession({
     const meaningfulStageChange =
       previous.stagePosition !== stagePosition && currentStage?.workloadChanges;
     intervalTimerPhaseRef.current = { phaseKey, runId: startedAt, stagePosition };
-    // The final phase stops the timer in the same transition. Keep its
-    // boundary alert eligible after that stop so it matches every other phase.
+    // The final phase stops the timer in the same transition. Keep it eligible
+    // after that stop, but give workout completion its distinct three-whistle
+    // alert instead of the ordinary two-whistle phase-boundary signal.
     if (
       phaseKey !== "unconfigured" &&
       (phaseChanged || meaningfulStageChange) &&
       (timerStatus === "running" || phaseKey === "complete")
     ) {
-      void (phaseChanged
-        ? triggerNativeIntervalBoundaryAlert()
-        : triggerNativeStageBoundaryAlert());
+      void (phaseKey === "complete"
+        ? triggerNativeWorkoutCompletionAlert()
+        : phaseChanged
+          ? triggerNativeIntervalBoundaryAlert()
+          : triggerNativeStageBoundaryAlert());
     }
   }, [
     intervalPhase,

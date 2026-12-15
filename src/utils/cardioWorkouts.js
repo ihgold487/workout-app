@@ -633,6 +633,11 @@ export function getCardioIntervalTimerState(
   };
 }
 
+export function roundCardioDurationSeconds(value) {
+  const seconds = Number(value);
+  return Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds) : null;
+}
+
 export function normalizeCardioResults(values = {}) {
   return compactObject({
     averageSpeedMetersPerSecond: mphToMetersPerSecond(values.averageSpeedMph),

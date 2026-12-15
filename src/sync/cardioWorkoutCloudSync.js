@@ -1,5 +1,6 @@
 import { isSupabaseConfigured, supabase } from "./supabaseClient";
 import { skipBlockedRemoteWrite } from "./remoteWritePolicy";
+import { roundCardioDurationSeconds } from "../utils/cardioWorkouts";
 
 const LOCAL_APP_SOURCE = "local_app";
 
@@ -36,7 +37,7 @@ function templateToCloud(template, userId) {
   };
 }
 
-function logToCloud(log, userId) {
+export function logToCloud(log, userId) {
   const results = log.results || {};
   const heartRate = results.heartRate || {};
 
@@ -51,7 +52,9 @@ function logToCloud(log, userId) {
     deleted_at: null,
     exercise_snapshot: log.exercise || {},
     distance_meters: results.distanceMeters ?? null,
-    duration_seconds: results.durationSeconds ?? null,
+    // The summary columns are integers in Supabase. Keep sub-second timing in
+    // the JSON result and phase-execution detail, but upload whole seconds here.
+    duration_seconds: roundCardioDurationSeconds(results.durationSeconds),
     ended_at: log.endedAt || null,
     elevation_gain_meters: results.elevationGainMeters ?? null,
     elevation_loss_meters: results.elevationLossMeters ?? null,
@@ -61,7 +64,9 @@ function logToCloud(log, userId) {
     minimum_heart_rate_bpm: heartRate.minimumBeatsPerMinute ?? null,
     minimum_moving_speed_meters_per_second:
       results.minimumMovingSpeedMetersPerSecond ?? null,
-    moving_duration_seconds: results.movingDurationSeconds ?? null,
+    moving_duration_seconds: roundCardioDurationSeconds(
+      results.movingDurationSeconds
+    ),
     notes: log.notes || null,
     power_watts: results.powerWatts ?? null,
     prescription: log.prescription || {},

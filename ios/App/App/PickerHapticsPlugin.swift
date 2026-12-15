@@ -12,6 +12,7 @@ public class PickerHapticsPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDele
         CAPPluginMethod(name: "setCompleted", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "intervalBoundary", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stageBoundary", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "workoutCompletionAlert", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "success", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "workoutCompleted", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "warning", returnType: CAPPluginReturnPromise)
@@ -111,6 +112,63 @@ public class PickerHapticsPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDele
         // The first whistle finishes before 0.5 seconds; stop before the
         // second whistle in the shared two-whistle audio asset begins.
         playIntervalWhistle(call, stopAfter: 0.5)
+    }
+
+    @objc func workoutCompletionAlert(_ call: CAPPluginCall) {
+        // The bundled alert has two whistles. Play it completely, then play
+        // only its first whistle to make a distinct three-whistle completion cue.
+        DispatchQueue.main.async {
+            self.notificationFeedbackGenerator.notificationOccurred(.success)
+            self.notificationFeedbackGenerator.prepare()
+
+            guard let soundURL = Bundle.main.url(
+                forResource: "coach-whistle",
+                withExtension: "wav"
+            ) else {
+                call.reject("The workout completion whistle sound is unavailable.")
+                return
+            }
+
+            do {
+                self.endIntervalWhistle()
+
+                let audioSession = AVAudioSession.sharedInstance()
+                try audioSession.setCategory(.playback, options: [.duckOthers])
+                try audioSession.setActive(true)
+
+                let firstPlayer = try AVAudioPlayer(contentsOf: soundURL)
+                firstPlayer.prepareToPlay()
+                self.intervalWhistlePlayer = firstPlayer
+                guard firstPlayer.play() else {
+                    self.endIntervalWhistle()
+                    call.reject("Unable to start the workout completion whistle.")
+                    return
+                }
+
+                DispatchQueue.main.asyncAfter(deadline: .now() + firstPlayer.duration) { [weak self, weak firstPlayer] in
+                    guard let self, self.intervalWhistlePlayer === firstPlayer else { return }
+                    do {
+                        let finalPlayer = try AVAudioPlayer(contentsOf: soundURL)
+                        finalPlayer.prepareToPlay()
+                        self.intervalWhistlePlayer = finalPlayer
+                        guard finalPlayer.play() else {
+                            self.endIntervalWhistle()
+                            return
+                        }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak finalPlayer] in
+                            guard self?.intervalWhistlePlayer === finalPlayer else { return }
+                            self?.endIntervalWhistle()
+                        }
+                    } catch {
+                        self.endIntervalWhistle()
+                    }
+                }
+                call.resolve()
+            } catch {
+                self.endIntervalWhistle()
+                call.reject("Unable to play the workout completion whistle.", nil, error)
+            }
+        }
     }
 
     public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
