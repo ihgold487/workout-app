@@ -15,7 +15,11 @@ function createCompletedLog() {
     results: {
       customResult: { retained: true },
       heartRate: {
-        diagnostics: { version: 1 },
+        diagnostics: {
+          native: { notificationReceipts: 2 },
+          signalInterruptions: [{ startedAt: "2026-12-15T00:08:01.475Z" }],
+          version: 1,
+        },
         samples: [{
           beatsPerMinute: 125,
           prescriptionStage: { parentPhaseIndex: 0, position: 0 },
@@ -44,7 +48,7 @@ test("cloud results retain completion metadata and complete annotated HR samples
   );
   assert.deepEqual(hydrated.completionMetadata.timerRunIntervals, log.timerRunIntervals);
   assert.deepEqual(hydrated.results.heartRate.samples, log.results.heartRate.samples);
-  assert.deepEqual(hydrated.results.heartRate.diagnostics, { version: 1 });
+  assert.deepEqual(hydrated.results.heartRate.diagnostics, log.results.heartRate.diagnostics);
   assert.deepEqual(hydrated.results.customResult, { retained: true });
   assert.equal(Object.keys(cloudResults).filter((key) => key === "_cardioCompletion").length, 1);
 });
@@ -112,7 +116,7 @@ test("a richer local workout is not downgraded by an incomplete cloud copy", () 
   assert.deepEqual(merged.prescribedStageSchedule, local.prescribedStageSchedule);
   assert.deepEqual(merged.timerRunIntervals, local.timerRunIntervals);
   assert.deepEqual(merged.results.heartRate.samples, local.results.heartRate.samples);
-  assert.deepEqual(merged.results.heartRate.diagnostics, { version: 1 });
+  assert.deepEqual(merged.results.heartRate.diagnostics, local.results.heartRate.diagnostics);
   assert.deepEqual(merged.prescription, local.prescription);
   assert.deepEqual(merged.segments, local.segments);
   assert.equal(merged.notes, "Synced annotation");

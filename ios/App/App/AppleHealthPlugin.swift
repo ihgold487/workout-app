@@ -244,6 +244,9 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
         CAPPluginMethod(name: "connect", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "connectSaved", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getSavedMonitor", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getDiagnostics", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "resetDiagnostics", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "runDebugSimulation", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "disconnect", returnType: CAPPluginReturnPromise)
     ]
 
@@ -257,6 +260,14 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
     private var connectingPeripheral: CBPeripheral?
     private var connectedPeripheral: CBPeripheral?
     private var scanTimeout: DispatchWorkItem?
+    private var notificationReceiptCount = 0
+    private var parsedSampleCount = 0
+    private var parseFailureCount = 0
+    private var emittedSampleCount = 0
+    private var sampleSequence = 0
+    private var diagnosticEvents: [[String: Any]] = []
+    private var diagnosticEventsTruncated = false
+    private var debugSimulationWorkItems: [DispatchWorkItem] = []
     private let savedMonitorIdentifierKey = "externalHeartRateMonitorIdentifier"
     private let savedMonitorNameKey = "externalHeartRateMonitorName"
 
@@ -318,8 +329,52 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
         ])
     }
 
+    @objc func getDiagnostics(_ call: CAPPluginCall) {
+        #if DEBUG
+        let debugAvailable = true
+        #else
+        let debugAvailable = false
+        #endif
+        call.resolve([
+            "native": [
+                "emittedSamples": emittedSampleCount,
+                "notificationReceipts": notificationReceiptCount,
+                "parseFailures": parseFailureCount,
+                "parsedSamples": parsedSampleCount
+            ],
+            "events": diagnosticEvents,
+            "eventsTruncated": diagnosticEventsTruncated,
+            "debugAvailable": debugAvailable
+        ])
+    }
+
+    @objc func resetDiagnostics(_ call: CAPPluginCall) {
+        notificationReceiptCount = 0
+        parsedSampleCount = 0
+        parseFailureCount = 0
+        emittedSampleCount = 0
+        sampleSequence = 0
+        diagnosticEvents = []
+        diagnosticEventsTruncated = false
+        call.resolve(["reset": true])
+    }
+
+    @objc func runDebugSimulation(_ call: CAPPluginCall) {
+        #if DEBUG
+        guard let mode = call.getString("mode") else {
+            call.reject("Choose a debug heart-rate simulation mode.")
+            return
+        }
+        startDebugSimulation(mode)
+        call.resolve(["started": true, "mode": mode])
+        #else
+        call.reject("Heart-rate simulation is unavailable in production builds.")
+        #endif
+    }
+
     @objc func disconnect(_ call: CAPPluginCall) {
         scanTimeout?.cancel()
+        cancelDebugSimulation()
         centralManager?.stopScan()
 
         if let connectedPeripheral {
@@ -339,6 +394,7 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
         }
         connectingPeripheral = nil
         connectedPeripheral = nil
+        recordDiagnosticEvent("disconnectRequested")
         notifyListeners("connectionState", data: ["connected": false])
         call.resolve(["disconnected": true])
     }
@@ -402,6 +458,11 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
         let wasConnected = connectedPeripheral?.identifier == peripheral.identifier
         connectedPeripheral = nil
 
+        recordDiagnosticEvent(
+            "disconnected",
+            message: error?.localizedDescription ?? "Heart-rate monitor disconnected."
+        )
+
         if connectCall != nil {
             rejectConnection(error?.localizedDescription ?? "The heart-rate monitor disconnected before it was ready.")
             return
@@ -446,19 +507,10 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
             return
         }
 
+        notifyListeners("connectionState", data: ["connected": true, "subscriptionState": "subscribing"])
         peripheral.setNotifyValue(true, for: characteristic)
+        recordDiagnosticEvent("subscriptionRequested")
         saveMonitor(peripheral)
-        connectCall?.resolve([
-            "connected": true,
-            "deviceId": peripheral.identifier.uuidString,
-            "name": peripheral.name ?? "Heart-rate monitor"
-        ])
-        connectCall = nil
-        notifyListeners("connectionState", data: [
-            "connected": true,
-            "deviceId": peripheral.identifier.uuidString,
-            "name": peripheral.name ?? "Heart-rate monitor"
-        ])
     }
 
     public func peripheral(
@@ -466,21 +518,146 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
         didUpdateValueFor characteristic: CBCharacteristic,
         error: Error?
     ) {
-        guard error == nil,
-              characteristic.uuid == heartRateMeasurement,
-              let data = characteristic.value,
-              let beatsPerMinute = parseHeartRate(data) else {
+        guard characteristic.uuid == heartRateMeasurement else {
             return
         }
+        notificationReceiptCount += 1
+        guard error == nil, let data = characteristic.value,
+              let beatsPerMinute = parseHeartRate(data) else {
+            parseFailureCount += 1
+            recordDiagnosticEvent("parseFailure")
+            return
+        }
+        parsedSampleCount += 1
+        emittedSampleCount += 1
+        sampleSequence += 1
 
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         notifyListeners("heartRateSample", data: [
             "beatsPerMinute": beatsPerMinute,
-            "sampledAt": formatter.string(from: Date()),
+            "nativeSequence": sampleSequence,
+            "sampledAt": timestamp(),
             "sourceName": peripheral.name ?? "External Bluetooth heart-rate monitor"
         ])
     }
+
+    public func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
+        guard characteristic.uuid == heartRateMeasurement else { return }
+        if let error {
+            recordDiagnosticEvent("subscriptionFailed", message: error.localizedDescription)
+            rejectConnection(error.localizedDescription)
+            return
+        }
+        guard characteristic.isNotifying else {
+            let message = "Heart-rate notification subscription was not enabled."
+            recordDiagnosticEvent("subscriptionFailed", message: message)
+            rejectConnection(message)
+            return
+        }
+        recordDiagnosticEvent("subscriptionConfirmed")
+        connectCall?.resolve([
+            "connected": true,
+            "deviceId": peripheral.identifier.uuidString,
+            "name": peripheral.name ?? "Heart-rate monitor",
+            "subscriptionState": "subscribed"
+        ])
+        connectCall = nil
+        notifyListeners("connectionState", data: [
+            "connected": true,
+            "deviceId": peripheral.identifier.uuidString,
+            "name": peripheral.name ?? "Heart-rate monitor",
+            "subscriptionState": "subscribed"
+        ])
+    }
+
+    private func recordDiagnosticEvent(_ type: String, message: String? = nil) {
+        var event: [String: Any] = ["at": timestamp(), "type": type]
+        if let message { event["message"] = message }
+        if diagnosticEvents.count < 40 {
+            diagnosticEvents.append(event)
+        } else {
+            diagnosticEventsTruncated = true
+        }
+        notifyListeners("diagnosticEvent", data: event)
+    }
+
+    private func timestamp() -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.string(from: Date())
+    }
+
+    #if DEBUG
+    private func startDebugSimulation(_ mode: String) {
+        cancelDebugSimulation()
+        recordDiagnosticEvent("debugSimulationStarted", message: mode)
+
+        switch mode {
+        case "normal":
+            scheduleDebugSample(after: 0, beatsPerMinute: 120)
+            scheduleDebugSample(after: 1, beatsPerMinute: 121)
+            scheduleDebugSample(after: 2, beatsPerMinute: 122)
+        case "temporarySilence":
+            scheduleDebugSample(after: 0, beatsPerMinute: 120)
+            scheduleDebugSample(after: 6, beatsPerMinute: 121)
+        case "prolongedSilence":
+            scheduleDebugSample(after: 0, beatsPerMinute: 120)
+            scheduleDebugSample(after: 11, beatsPerMinute: 121)
+        case "subscriptionFailure":
+            scheduleDebugEvent(after: 0) { [weak self] in
+                guard let self else { return }
+                self.recordDiagnosticEvent("subscriptionFailed", message: "Debug subscription failure")
+                self.notifyListeners("connectionState", data: [
+                    "connected": false,
+                    "message": "Debug subscription failure"
+                ])
+            }
+        case "disconnection":
+            scheduleDebugSample(after: 0, beatsPerMinute: 120)
+            scheduleDebugEvent(after: 2) { [weak self] in
+                guard let self else { return }
+                self.recordDiagnosticEvent("disconnected", message: "Debug formal disconnection")
+                self.notifyListeners("connectionState", data: [
+                    "connected": false,
+                    "message": "Debug formal disconnection"
+                ])
+            }
+        default:
+            recordDiagnosticEvent("debugSimulationFailed", message: "Unknown mode: \(mode)")
+        }
+    }
+
+    private func scheduleDebugSample(after delay: TimeInterval, beatsPerMinute: Int) {
+        scheduleDebugEvent(after: delay) { [weak self] in
+            self?.emitDebugHeartRateSample(beatsPerMinute)
+        }
+    }
+
+    private func scheduleDebugEvent(after delay: TimeInterval, _ action: @escaping () -> Void) {
+        let item = DispatchWorkItem(block: action)
+        debugSimulationWorkItems.append(item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
+    private func cancelDebugSimulation() {
+        debugSimulationWorkItems.forEach { $0.cancel() }
+        debugSimulationWorkItems = []
+    }
+
+    private func emitDebugHeartRateSample(_ beatsPerMinute: Int) {
+        notificationReceiptCount += 1
+        parsedSampleCount += 1
+        emittedSampleCount += 1
+        sampleSequence += 1
+        notifyListeners("heartRateSample", data: [
+            "beatsPerMinute": beatsPerMinute,
+            "nativeSequence": sampleSequence,
+            "sampledAt": timestamp(),
+            "sourceName": "Debug external heart-rate source"
+        ])
+    }
+    #else
+    private func cancelDebugSimulation() {}
+    #endif
 
     private func ensureCentralManager() {
         if centralManager == nil {

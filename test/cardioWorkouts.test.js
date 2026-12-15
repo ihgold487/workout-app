@@ -619,6 +619,43 @@ test("retains an external monitor name with saved heart-rate samples", () => {
   });
 });
 
+test("persists external HR diagnostics beside normalized recorded samples", () => {
+  const diagnostics = {
+    javascript: {
+      acceptedSamples: 2,
+      nativeSequenceGaps: 0,
+      nativeSequenceOutOfOrder: 0,
+      receivedSamples: 3,
+      rejectedSamples: { invalidBpm: 1, invalidTimestamp: 0, timerNotRunning: 0 },
+    },
+    native: { native: { emittedSamples: 3, notificationReceipts: 3 } },
+    signalInterruptions: [{
+      detectedAt: "2026-11-25T10:00:06.000Z",
+      startedAt: "2026-11-25T10:00:01.000Z",
+      unresolvedAtCompletion: true,
+    }],
+    version: 1,
+  };
+  const log = createCardioWorkoutLog(
+    { exercise: { name: "Bike" }, format: "steady", id: "bike", name: "Bike" },
+    {},
+    "",
+    "2026-11-25T10:00:00.000Z",
+    60,
+    [
+      { beatsPerMinute: 120, sampledAt: "2026-11-25T10:00:00.000Z" },
+      { beatsPerMinute: 0, sampledAt: "2026-11-25T10:00:01.000Z" },
+    ],
+    { heartRateDiagnostics: diagnostics }
+  );
+
+  assert.equal(log.results.heartRate.diagnostics.javascript.acceptedSamples, 2);
+  assert.equal(log.results.heartRate.diagnostics.postNormalizationSampleCount, 1);
+  assert.equal(log.results.heartRate.diagnostics.finalStoredSampleCount, 1);
+  assert.equal(log.results.heartRate.diagnostics.signalInterruptions[0].unresolvedAtCompletion, true);
+  assert.deepEqual(diagnostics.native, { native: { emittedSamples: 3, notificationReceipts: 3 } });
+});
+
 test("keeps optional cool-down heart rate separate from workout heart rate", () => {
   const samples = [
     { beatsPerMinute: 150, sampledAt: "2026-11-25T10:00:00.000Z" },

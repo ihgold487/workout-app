@@ -1,5 +1,6 @@
 import Capacitor
 import AVFoundation
+import AudioToolbox
 import UIKit
 
 @objc(PickerHapticsPlugin)
@@ -15,7 +16,9 @@ public class PickerHapticsPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDele
         CAPPluginMethod(name: "workoutCompletionAlert", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "success", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "workoutCompleted", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "warning", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "warning", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "heartRateSignalLost", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "heartRateSignalRestored", returnType: CAPPluginReturnPromise)
     ]
     private let actionImpactFeedbackGenerator = UIImpactFeedbackGenerator(style: .heavy)
     private let pickerImpactFeedbackGenerator = UIImpactFeedbackGenerator(style: .rigid)
@@ -213,6 +216,22 @@ public class PickerHapticsPlugin: CAPPlugin, CAPBridgedPlugin, AVAudioPlayerDele
         DispatchQueue.main.async {
             self.notificationFeedbackGenerator.notificationOccurred(.warning)
             self.notificationFeedbackGenerator.prepare()
+            call.resolve()
+        }
+    }
+
+    @objc func heartRateSignalLost(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.notificationFeedbackGenerator.notificationOccurred(.warning)
+            AudioServicesPlaySystemSound(1053)
+            call.resolve()
+        }
+    }
+
+    @objc func heartRateSignalRestored(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.notificationFeedbackGenerator.notificationOccurred(.success)
+            AudioServicesPlaySystemSound(1054)
             call.resolve()
         }
     }

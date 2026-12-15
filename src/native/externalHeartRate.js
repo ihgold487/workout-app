@@ -58,3 +58,32 @@ export function addExternalHeartRateConnectionListener(listener) {
 
   return ExternalHeartRate.addListener("connectionState", listener);
 }
+
+export function addExternalHeartRateDiagnosticListener(listener) {
+  if (!canUseNativeExternalHeartRate()) {
+    return Promise.resolve({ remove() {} });
+  }
+
+  return ExternalHeartRate.addListener("diagnosticEvent", listener);
+}
+
+export async function getExternalHeartRateDiagnostics() {
+  if (!canUseNativeExternalHeartRate()) {
+    return { native: {} };
+  }
+
+  return ExternalHeartRate.getDiagnostics();
+}
+
+export async function resetExternalHeartRateDiagnostics() {
+  if (!canUseNativeExternalHeartRate()) return { reset: false };
+
+  return ExternalHeartRate.resetDiagnostics();
+}
+
+export async function runExternalHeartRateDebugSimulation(mode) {
+  if (!canUseNativeExternalHeartRate()) {
+    throw new Error("External heart-rate simulation is available only in debug builds.");
+  }
+  return ExternalHeartRate.runDebugSimulation({ mode });
+}

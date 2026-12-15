@@ -134,3 +134,13 @@ export async function triggerNativeWorkoutCompletionHaptic() {
     return false;
   }
 }
+
+export async function triggerNativeHeartRateSignalLostAlert() {
+  if (!canUseNativePickerHaptics()) return false;
+  try { await PickerHaptics.heartRateSignalLost(); return true; } catch { return false; }
+}
+
+export async function triggerNativeHeartRateSignalRestoredAlert() {
+  if (!canUseNativePickerHaptics()) return false;
+  try { await PickerHaptics.heartRateSignalRestored(); return true; } catch { return false; }
+}

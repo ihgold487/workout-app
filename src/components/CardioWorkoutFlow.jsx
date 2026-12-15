@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, ArrowLeft, Check, ChevronLeft, Download, HeartPulse, Pause, Pencil, Play, RefreshCw, RotateCcw, Save, SkipBack, SkipForward, SlidersHorizontal, Timer, Trash2, X } from "lucide-react";
 import coolDownPhaseIcon from "../assets/cardio-phase-icons/CoolDown.png";
@@ -45,22 +45,35 @@ import {
 import { exportJsonFile } from "../native/jsonFileExport";
 import {
   triggerNativeIntervalBoundaryAlert,
+  triggerNativeHeartRateSignalLostAlert,
+  triggerNativeHeartRateSignalRestoredAlert,
   triggerNativeStageBoundaryAlert,
   triggerNativeWorkoutCompletionAlert,
   triggerNativeWarningHaptic,
 } from "../native/pickerHaptics";
+import {
+  createExternalHeartRateDiagnostics,
+  appendExternalHeartRateDiagnosticEvent,
+  finishExternalHeartRateDiagnostics,
+  getHeartRateSignalState,
+  offsetHeartRateFreshnessTimestamp,
+} from "../utils/externalHeartRateDiagnostics";
 import {
   canUseNativeWorkoutIdleTimer,
   setNativeWorkoutAutoLockEnabled,
 } from "../native/workoutIdleTimer";
 import {
   addExternalHeartRateConnectionListener,
+  addExternalHeartRateDiagnosticListener,
   addExternalHeartRateListener,
   canUseNativeExternalHeartRate,
   connectExternalHeartRateMonitor,
   connectSavedExternalHeartRateMonitor,
   disconnectExternalHeartRateMonitor,
   getSavedExternalHeartRateMonitor,
+  getExternalHeartRateDiagnostics,
+  resetExternalHeartRateDiagnostics,
+  runExternalHeartRateDebugSimulation,
   scanForExternalHeartRateMonitors,
 } from "../native/externalHeartRate";
 import {
@@ -520,6 +533,12 @@ function formatCoolDownHeartRateSummary(heartRate) {
 }
 
 const EXTERNAL_HEART_RATE_CONNECT_TIMEOUT_MS = 7000;
+const EXTERNAL_HEART_RATE_ALERTS_STORAGE_KEY = "externalHeartRateSignalAlertsEnabled";
+
+function getExternalHeartRateAlertsEnabled() {
+  try { return localStorage.getItem(EXTERNAL_HEART_RATE_ALERTS_STORAGE_KEY) !== "false"; }
+  catch { return true; }
+}
 
 async function waitForExternalHeartRateConnection(connectionPromise) {
   let timeoutId;
@@ -834,9 +853,11 @@ function ExternalHeartRateExperiment() {
 }
 
 function ExternalHeartRateSessionDisplay({
+  onDiagnostic,
   onSample,
   phases,
   startedAt,
+  timerStatus,
   timelineEndAt,
 }) {
   const [configuredMonitor, setConfiguredMonitor] = useState(null);
@@ -844,12 +865,50 @@ function ExternalHeartRateSessionDisplay({
   const [latestSample, setLatestSample] = useState(null);
   const [samples, setSamples] = useState([]);
   const [message, setMessage] = useState("");
+  const [lastValidAt, setLastValidAt] = useState(null);
+  const [monitoringStartedAt, setMonitoringStartedAt] = useState(null);
+  const [alertsEnabled, setAlertsEnabled] = useState(getExternalHeartRateAlertsEnabled);
+  const [debugAvailable, setDebugAvailable] = useState(false);
+  const [now, setNow] = useState(Date.now());
   const connectionAttemptRef = useRef(false);
+  const interruptionAlertedRef = useRef(false);
+  const lastSignalStateRef = useRef(null);
+  const pausedAtRef = useRef(null);
+  const freshnessAdjustmentPendingRef = useRef(false);
 
   useEffect(() => {
     setLatestSample(null);
     setSamples([]);
+    setLastValidAt(null);
+    setMonitoringStartedAt(null);
+    interruptionAlertedRef.current = false;
+    lastSignalStateRef.current = null;
+    pausedAtRef.current = null;
+    freshnessAdjustmentPendingRef.current = false;
+    void resetExternalHeartRateDiagnostics();
   }, [startedAt]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (timerStatus !== "running") {
+      pausedAtRef.current ??= Date.now();
+      return;
+    }
+    const pausedAt = pausedAtRef.current;
+    if (!pausedAt) return;
+    const pauseDuration = Date.now() - pausedAt;
+    pausedAtRef.current = null;
+    // React may schedule the passive freshness effect from the pre-adjustment
+    // render. Ignore that one; the timestamp update below drives the next,
+    // pause-adjusted calculation.
+    freshnessAdjustmentPendingRef.current = true;
+    setLastValidAt((value) => offsetHeartRateFreshnessTimestamp(value, pauseDuration));
+    setMonitoringStartedAt((value) => offsetHeartRateFreshnessTimestamp(value, pauseDuration));
+  }, [timerStatus]);
 
   const connectConfiguredMonitor = useCallback(async (savedMonitor, { forceReconnect = false } = {}) => {
     connectionAttemptRef.current = true;
@@ -888,6 +947,7 @@ function ExternalHeartRateSessionDisplay({
         deviceId: result.deviceId || current?.deviceId,
         name: result.name || current?.name,
       }));
+      setMonitoringStartedAt(new Date().toISOString());
       setConnectionState("connected");
       return result;
     } catch (error) {
@@ -903,22 +963,40 @@ function ExternalHeartRateSessionDisplay({
     let cancelled = false;
     let heartRateListener;
     let connectionListener;
+    let diagnosticListener;
 
     async function connectSavedMonitor() {
       let savedMonitor;
+      let nativeDiagnostics;
       try {
-        savedMonitor = await getSavedExternalHeartRateMonitor();
+        [savedMonitor, nativeDiagnostics] = await Promise.all([
+          getSavedExternalHeartRateMonitor(),
+          getExternalHeartRateDiagnostics(),
+        ]);
       } catch {
         // This panel is optional. If Bluetooth is unavailable before a session
         // begins, leave the existing Apple Watch workflow unaffected.
         return;
       }
-      if (cancelled || !savedMonitor.configured) return;
+      if (cancelled) return;
+      const canUseDebugSource = Boolean(nativeDiagnostics?.debugAvailable);
+      setDebugAvailable(canUseDebugSource);
+      if (!savedMonitor.configured && !canUseDebugSource) return;
+      const isDebugSource = !savedMonitor.configured;
+      if (isDebugSource) {
+        savedMonitor = {
+          configured: true,
+          deviceId: "debug-heart-rate-source",
+          name: "Debug external heart-rate source",
+        };
+      }
 
       setConfiguredMonitor(savedMonitor);
       setConnectionState("connecting");
+      await resetExternalHeartRateDiagnostics();
+      if (cancelled) return;
 
-      [heartRateListener, connectionListener] = await Promise.all([
+      [heartRateListener, connectionListener, diagnosticListener] = await Promise.all([
         addExternalHeartRateListener((sample) => {
           if (!cancelled) {
             const recordedSample = onSample?.(sample);
@@ -926,6 +1004,7 @@ function ExternalHeartRateSessionDisplay({
 
             setLatestSample(recordedSample);
             setSamples((current) => [...current, recordedSample]);
+            setLastValidAt(recordedSample.sampledAt);
             setConnectionState("connected");
           }
         }),
@@ -933,16 +1012,27 @@ function ExternalHeartRateSessionDisplay({
           if (cancelled || state.connected || connectionAttemptRef.current) return;
           setConnectionState("unavailable");
           setMessage(state.message || "External heart-rate monitor disconnected.");
+          onDiagnostic?.({ type: "formalDisconnect", at: new Date().toISOString(), message: state.message });
+        }),
+        addExternalHeartRateDiagnosticListener((event) => {
+          if (!cancelled) onDiagnostic?.({ ...event, source: "native" });
         }),
       ]);
 
       if (cancelled) {
         void heartRateListener.remove();
         void connectionListener.remove();
+        void diagnosticListener.remove();
         return;
       }
 
-      await connectConfiguredMonitor(savedMonitor);
+      if (isDebugSource) {
+        setMonitoringStartedAt(new Date().toISOString());
+        setConnectionState("connected");
+        onDiagnostic?.({ type: "debugSourceReady", at: new Date().toISOString() });
+      } else {
+        await connectConfiguredMonitor(savedMonitor);
+      }
     }
 
     void connectSavedMonitor();
@@ -951,13 +1041,57 @@ function ExternalHeartRateSessionDisplay({
       cancelled = true;
       void heartRateListener?.remove();
       void connectionListener?.remove();
+      void diagnosticListener?.remove();
       void disconnectExternalHeartRateMonitor();
     };
-  }, [connectConfiguredMonitor, onSample]);
+  }, [connectConfiguredMonitor, onDiagnostic, onSample]);
+
+  const signalState = getHeartRateSignalState({
+    connected: connectionState === "connected",
+    lastValidAt,
+    monitoringStartedAt,
+    now,
+    timerStatus,
+  });
+  useEffect(() => {
+    if (!configuredMonitor || ["checking", "connecting", "discovering"].includes(connectionState)) {
+      return;
+    }
+    if (freshnessAdjustmentPendingRef.current) {
+      freshnessAdjustmentPendingRef.current = false;
+      return;
+    }
+    if (lastSignalStateRef.current === signalState) return;
+    const previousSignalState = lastSignalStateRef.current;
+    lastSignalStateRef.current = signalState;
+    const at = new Date().toISOString();
+    if (signalState === "stale") {
+      onDiagnostic?.({ type: "stale", at, lastValidAt });
+    } else if (signalState === "unavailable" || signalState === "disconnected") {
+      if (!interruptionAlertedRef.current) {
+        interruptionAlertedRef.current = true;
+        onDiagnostic?.({ type: signalState, at, lastValidAt });
+        if (alertsEnabled) void triggerNativeHeartRateSignalLostAlert();
+      }
+    } else if (
+      signalState === "fresh" &&
+      (interruptionAlertedRef.current || ["stale", "unavailable", "disconnected"].includes(previousSignalState))
+    ) {
+      const wasAlerted = interruptionAlertedRef.current;
+      interruptionAlertedRef.current = false;
+      onDiagnostic?.({ type: "restored", at, lastValidAt });
+      if (wasAlerted && alertsEnabled) void triggerNativeHeartRateSignalRestoredAlert();
+    }
+    if (signalState === "fresh" && previousSignalState === "awaiting") {
+      onDiagnostic?.({ type: "firstSample", at, lastValidAt });
+    }
+  }, [alertsEnabled, configuredMonitor, connectionState, lastValidAt, onDiagnostic, signalState]);
 
   if (!configuredMonitor) return null;
 
-  const displayValue = latestSample?.beatsPerMinute != null
+  const displayValue = signalState === "unavailable" || signalState === "disconnected"
+    ? "Unavailable"
+    : latestSample?.beatsPerMinute != null
     ? `${Math.round(latestSample.beatsPerMinute)} bpm`
     : connectionState === "connected"
       ? "Connected"
@@ -970,6 +1104,11 @@ function ExternalHeartRateSessionDisplay({
   const reconnect = async () => {
     setLatestSample(null);
     await connectConfiguredMonitor(configuredMonitor, { forceReconnect: true });
+  };
+  const runDebugSimulation = (mode) => {
+    void runExternalHeartRateDebugSimulation(mode).catch((error) => {
+      setMessage(error?.message || "Unable to start the debug heart-rate simulation.");
+    });
   };
 
   return (
@@ -984,10 +1123,37 @@ function ExternalHeartRateSessionDisplay({
         {latestSample?.sampledAt && (
           <small>Live reading {formatHeartRateTimestamp(latestSample.sampledAt)}</small>
         )}
+        {signalState === "stale" && <small style={{ color: "#9a6700" }}>Reading is stale</small>}
+        {signalState === "awaiting" && <small>Waiting for a live reading…</small>}
         {samples.length > 0 && (
           <small>
             {samples.length} {samples.length === 1 ? "reading" : "readings"} captured for this workout
           </small>
+        )}
+        <label style={{ fontSize: "12px" }}>
+          <input checked={alertsEnabled} onChange={(event) => {
+            const enabled = event.target.checked;
+            setAlertsEnabled(enabled);
+            try { localStorage.setItem(EXTERNAL_HEART_RATE_ALERTS_STORAGE_KEY, String(enabled)); } catch {}
+          }} type="checkbox" /> External HR signal alerts
+        </label>
+        {debugAvailable && (
+          <details style={{ fontSize: "12px" }}>
+            <summary>Debug HR test source</summary>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "6px" }}>
+              {[
+                ["normal", "Normal"],
+                ["temporarySilence", "6s silence"],
+                ["prolongedSilence", "11s silence"],
+                ["subscriptionFailure", "Subscription failure"],
+                ["disconnection", "Disconnect"],
+              ].map(([mode, label]) => (
+                <button className="app-secondary-action" key={mode} onClick={() => runDebugSimulation(mode)} type="button">
+                  {label}
+                </button>
+              ))}
+            </div>
+          </details>
         )}
         <button
           className="app-secondary-action"
@@ -2193,6 +2359,10 @@ function CardioWorkoutSession({
   const intervalTimerPhaseRef = useRef(null);
   const phaseExecutionRef = useRef({ entries: [], runId: null });
   const externalHeartRateSamplesRef = useRef([]);
+  const lastExternalHeartRateNativeSequenceRef = useRef(null);
+  const externalHeartRateDiagnosticsRef = useRef(
+    createExternalHeartRateDiagnostics(initialStartedAtRef.current)
+  );
   const timerRunIntervalsRef = useRef({
     current: {
       activeElapsedStartSeconds: 0,
@@ -2241,6 +2411,20 @@ function CardioWorkoutSession({
     timerStatus,
   };
   const recordExternalHeartRateSample = useCallback((sample) => {
+    const diagnostics = externalHeartRateDiagnosticsRef.current;
+    diagnostics.javascript.receivedSamples += 1;
+    const nativeSequence = Number(sample?.nativeSequence);
+    if (Number.isInteger(nativeSequence) && nativeSequence > 0) {
+      const previousSequence = lastExternalHeartRateNativeSequenceRef.current;
+      if (Number.isInteger(previousSequence)) {
+        if (nativeSequence > previousSequence + 1) {
+          diagnostics.javascript.nativeSequenceGaps += nativeSequence - previousSequence - 1;
+        } else if (nativeSequence <= previousSequence) {
+          diagnostics.javascript.nativeSequenceOutOfOrder += 1;
+        }
+      }
+      lastExternalHeartRateNativeSequenceRef.current = nativeSequence;
+    }
     const beatsPerMinute = Number(sample?.beatsPerMinute);
     const sampledAt = Date.parse(sample?.sampledAt || "");
     const timerWindow = timerWindowRef.current;
@@ -2252,6 +2436,9 @@ function CardioWorkoutSession({
       !Number.isFinite(sampledAt) ||
       !Number.isFinite(timerRunStartedAt)
     ) {
+      if (timerWindow?.timerStatus !== "running") diagnostics.javascript.rejectedSamples.timerNotRunning += 1;
+      else if (!Number.isFinite(beatsPerMinute) || beatsPerMinute <= 0) diagnostics.javascript.rejectedSamples.invalidBpm += 1;
+      else diagnostics.javascript.rejectedSamples.invalidTimestamp += 1;
       return null;
     }
 
@@ -2265,7 +2452,59 @@ function CardioWorkoutSession({
       ...(sample?.sourceName ? { sourceName: sample.sourceName } : {}),
     };
     externalHeartRateSamplesRef.current.push(recordedSample);
+    diagnostics.javascript.acceptedSamples += 1;
     return recordedSample;
+  }, []);
+  const recordExternalHeartRateDiagnostic = useCallback((event) => {
+    const diagnostics = externalHeartRateDiagnosticsRef.current;
+    const normalizedEvent = {
+      ...event,
+      at: event?.at || new Date().toISOString(),
+    };
+    appendExternalHeartRateDiagnosticEvent(diagnostics, normalizedEvent);
+
+    const intervals = diagnostics.signalInterruptions;
+    const activeInterval = intervals.at(-1);
+    if (normalizedEvent.type === "stale") {
+      if (!activeInterval || activeInterval.endedAt) {
+        intervals.push({
+          detectedAt: normalizedEvent.at,
+          startedAt: normalizedEvent.lastValidAt || normalizedEvent.at,
+        });
+      }
+      return;
+    }
+    if (
+      normalizedEvent.type === "unavailable" ||
+      (normalizedEvent.type === "disconnected" && normalizedEvent.source !== "native")
+    ) {
+      const interval = activeInterval && !activeInterval.endedAt
+        ? activeInterval
+        : {
+            detectedAt: normalizedEvent.at,
+            startedAt: normalizedEvent.lastValidAt || normalizedEvent.at,
+          };
+      if (interval !== activeInterval) intervals.push(interval);
+      interval.alertedAt ??= normalizedEvent.at;
+      if (normalizedEvent.type === "disconnected") interval.disconnectedAt ??= normalizedEvent.at;
+      return;
+    }
+    if (normalizedEvent.type === "restored") {
+      if (activeInterval && !activeInterval.endedAt) {
+        activeInterval.restoredAt = normalizedEvent.at;
+        activeInterval.endedAt = normalizedEvent.at;
+      }
+    }
+  }, []);
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      appendExternalHeartRateDiagnosticEvent(externalHeartRateDiagnosticsRef.current, {
+        at: new Date().toISOString(),
+        type: document.visibilityState === "hidden" ? "appBackgrounded" : "appForegrounded",
+      });
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
   }, []);
   useEffect(() => {
     if (!canUseNativeSpotifyPlayback()) {
@@ -2787,6 +3026,8 @@ function CardioWorkoutSession({
     setCompletionDetailsOpen(false);
     setConfirmComplete(false);
     externalHeartRateSamplesRef.current = [];
+    lastExternalHeartRateNativeSequenceRef.current = null;
+    externalHeartRateDiagnosticsRef.current = createExternalHeartRateDiagnostics(now.toISOString());
     phaseExecutionRef.current = { entries: [], runId: null };
     timerRunIntervalsRef.current = {
       current: { activeElapsedStartSeconds: 0, startedAt: now.toISOString() },
@@ -2815,6 +3056,12 @@ function CardioWorkoutSession({
 
     setIsSaving(true);
     let heartRateSamples = [...externalHeartRateSamplesRef.current];
+    const diagnostics = externalHeartRateDiagnosticsRef.current;
+    diagnostics.signalInterruptions.forEach((interval) => {
+      if (!interval.endedAt) interval.unresolvedAtCompletion = true;
+    });
+    let nativeDiagnostics = {};
+    try { nativeDiagnostics = await getExternalHeartRateDiagnostics(); } catch {}
 
     if (canUseNativeAppleHealth()) {
       try {
@@ -2851,6 +3098,10 @@ function CardioWorkoutSession({
         actualPhaseExecutions: getPhaseExecutionSnapshot(),
         endedAt: timerStoppedAt || null,
         heartRateEndAt: timerStoppedAt || null,
+        heartRateDiagnostics: finishExternalHeartRateDiagnostics(
+          externalHeartRateDiagnosticsRef.current,
+          { endedAt: timerStoppedAt || new Date().toISOString(), native: nativeDiagnostics }
+        ),
         movingDurationIsUserConfirmed: hasManualMovingDurationOverride,
         recoveryPosture,
         subjectiveFeedback,
@@ -3347,9 +3598,11 @@ function CardioWorkoutSession({
           </div>
           {canUseNativeExternalHeartRate() && (
             <ExternalHeartRateSessionDisplay
+              onDiagnostic={recordExternalHeartRateDiagnostic}
               onSample={recordExternalHeartRateSample}
               phases={getCardioWorkoutPhases(template.prescription)}
               startedAt={startedAt}
+              timerStatus={timerStatus}
               timelineEndAt={liveHeartRateEndAt}
             />
           )}

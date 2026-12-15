@@ -922,6 +922,7 @@ export function createCardioWorkoutLog(
   {
     actualPhaseExecutions = [],
     coolDown = null,
+    heartRateDiagnostics = null,
     endedAt = null,
     heartRateEndAt = null,
     movingDurationIsUserConfirmed = false,
@@ -993,7 +994,14 @@ export function createCardioWorkoutLog(
             : sample;
         }),
       }
-    : null;
+    : heartRateDiagnostics ? { samples: [] } : null;
+  if (heartRate && heartRateDiagnostics) {
+    heartRate.diagnostics = {
+      ...structuredClone(heartRateDiagnostics),
+      postNormalizationSampleCount: heartRateSummary?.samples.length || 0,
+      finalStoredSampleCount: heartRate.samples.length,
+    };
+  }
   const normalizedFeedback = normalizeCardioSubjectiveFeedback(subjectiveFeedback || {});
 
   return {
