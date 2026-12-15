@@ -20,6 +20,12 @@ create table if not exists public.blood_pressure_readings (
     check (systolic > diastolic)
 );
 
+-- Existing deployments may have created this table before pulse tracking was
+-- introduced. `create table if not exists` does not add new columns, so keep
+-- the migration safe to re-run against those databases.
+alter table public.blood_pressure_readings
+add column if not exists pulse integer not null check (pulse between 30 and 240);
+
 create index if not exists blood_pressure_readings_user_recorded_at_idx
 on public.blood_pressure_readings (user_id, recorded_at desc)
 where deleted_at is null;

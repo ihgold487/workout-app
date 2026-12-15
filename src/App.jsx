@@ -748,6 +748,31 @@ function formatHistoryTimestamp(workout) {
 const NUTRITION_LOG_KEY = "nutritionLogEntries";
 const NUTRITION_SYNC_DEBOUNCE_MS = 90 * 1000;
 const NUTRITION_SYNC_MAX_WAIT_MS = 5 * 60 * 1000;
+
+function formatNutritionSyncFailure(failed = []) {
+  const failure = failed[0];
+
+  if (!failure) return "";
+
+  const operationLabels = {
+    "blood-pressure-delete": "blood-pressure deletion",
+    "blood-pressure-upsert": "blood-pressure entry",
+    "body-weight-delete": "body-weight deletion",
+    "body-weight-upsert": "body-weight entry",
+    "creatine-reminder-settings-upsert": "creatine reminder setting",
+    delete: "food-log deletion",
+    "nutrition-target-upsert": "calorie target",
+    upsert: "food-log entry",
+    "waist-circumference-delete": "waist measurement deletion",
+    "waist-circumference-upsert": "waist measurement",
+  };
+  const label = operationLabels[failure.operation] || "nutrition change";
+  const reason = String(failure.error || "The cloud service did not confirm the change.")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return ` ${label} could not sync: ${reason}`;
+}
 const PENDING_SYNC_MAX_AGE_MS = 60 * 60 * 1000;
 const PENDING_SYNC_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const BODY_WEIGHT_LOG_KEY = "bodyWeightLogEntries";
@@ -6066,7 +6091,9 @@ export default function App() {
         result.failed.length > 0
           ? `${result.failed.length} nutrition change${
               result.failed.length === 1 ? "" : "s"
-            } failed to sync and remain safely queued.`
+            } failed to sync and remain safely queued.${formatNutritionSyncFailure(
+              result.failed
+            )}`
           : `Nutrition auto sync complete after ${reason}.`
       );
     }
@@ -6206,7 +6233,7 @@ export default function App() {
         result.failed.length > 0
           ? `${result.failed.length} nutrition change${
               result.failed.length === 1 ? "" : "s"
-            } remain queued for retry.`
+            } remain queued for retry.${formatNutritionSyncFailure(result.failed)}`
           : pull
             ? `Nutrition pull complete: ${result.changes} changed food-log row${
                 result.changes === 1 ? "" : "s"
