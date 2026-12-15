@@ -906,3 +906,112 @@ test("rounds precise timer durations for integer cloud summary columns", () => {
   assert.equal(roundCardioDurationSeconds(1500.612), 1501);
   assert.equal(roundCardioDurationSeconds("not a number"), null);
 });
+
+test("extends a constant final stage through a slightly overrun parent phase", () => {
+  const schedule = getCardioWorkoutStageSchedule({
+    warmup: { durationSeconds: 180, speedMetersPerSecond: 1.2 },
+  });
+  const prescribedSnapshot = structuredClone(schedule);
+  const executed = createExecutedCardioStageTimeline(schedule, [
+    { phaseIndex: 0, actualElapsedEndSeconds: 180.841, actualElapsedStartSeconds: 0.104 },
+  ]);
+
+  assert.deepEqual(schedule, prescribedSnapshot);
+  assert.deepEqual(executed.map((stage) => [
+    stage.activeElapsedStartSeconds,
+    stage.activeElapsedEndSeconds,
+  ]), [[0.104, 180.841]]);
+});
+
+test("preserves progressive workload changes and extends only the final overrun stage", () => {
+  const schedule = getCardioWorkoutStageSchedule({
+    warmup: {
+      durationSeconds: 180,
+      endGradePercent: 3,
+      gradePercent: 0,
+      speedMetersPerSecond: 1.2,
+    },
+  });
+  const executed = createExecutedCardioStageTimeline(schedule, [
+    { phaseIndex: 0, actualElapsedEndSeconds: 180.841, actualElapsedStartSeconds: 0 },
+  ]);
+
+  assert.equal(executed.length, schedule.length);
+  assert.deepEqual(
+    executed.slice(0, -1).map((stage) => stage.activeElapsedEndSeconds),
+    schedule.slice(0, -1).map((stage) => stage.phaseElapsedEndSeconds)
+  );
+  assert.equal(executed.at(-1).activeElapsedEndSeconds, 180.841);
+});
+
+test("does not invent a final stage after early phase advancement or termination", () => {
+  const schedule = getCardioWorkoutStageSchedule({
+    warmup: {
+      durationSeconds: 180,
+      endGradePercent: 3,
+      gradePercent: 0,
+      speedMetersPerSecond: 1.2,
+    },
+  });
+  const executed = createExecutedCardioStageTimeline(schedule, [
+    { phaseIndex: 0, actualElapsedEndSeconds: 60, actualElapsedStartSeconds: 0 },
+  ]);
+
+  assert.deepEqual(executed.map((stage) => [
+    stage.position,
+    stage.activeElapsedStartSeconds,
+    stage.activeElapsedEndSeconds,
+  ]), [[0, 0, 60]]);
+});
+
+test("December 14-style execution coverage assigns samples across phase boundaries", () => {
+  const schedule = getCardioWorkoutStageSchedule({
+    cooldown: { durationSeconds: 180, speedMetersPerSecond: 1.2 },
+    rest: { durationSeconds: 60 },
+    warmup: { durationSeconds: 180, speedMetersPerSecond: 1.2 },
+    work: { durationSeconds: 1200, speedMetersPerSecond: 2.4 },
+  });
+  const executed = createExecutedCardioStageTimeline(schedule, [
+    { phaseIndex: 0, actualElapsedEndSeconds: 180.841, actualElapsedStartSeconds: 0.104 },
+    { phaseIndex: 1, actualElapsedEndSeconds: 1380.224, actualElapsedStartSeconds: 180.841 },
+    { phaseIndex: 2, actualElapsedEndSeconds: 1560.924, actualElapsedStartSeconds: 1380.224 },
+    { phaseIndex: 3, actualElapsedEndSeconds: 1620, actualElapsedStartSeconds: 1560.924 },
+  ]);
+  const startedAt = "2026-12-14T10:00:00.000Z";
+  const sampleAt = new Date(Date.parse(startedAt) + 1560.767 * 1000).toISOString();
+  const workBoundaryAt = new Date(Date.parse(startedAt) + 180.841 * 1000).toISOString();
+  const restBoundaryAt = new Date(Date.parse(startedAt) + 1560.924 * 1000).toISOString();
+  const intervals = [{
+    activeElapsedEndSeconds: 1620,
+    activeElapsedStartSeconds: 0,
+    endedAt: new Date(Date.parse(startedAt) + 1620 * 1000).toISOString(),
+    startedAt,
+  }];
+
+  assert.deepEqual(
+    executed.map((stage) => [stage.activeElapsedStartSeconds, stage.activeElapsedEndSeconds]),
+    [[0.104, 180.841], [180.841, 1380.224], [1380.224, 1560.924], [1560.924, 1620]]
+  );
+  assert.equal(getCardioStageForTimestamp(sampleAt, executed, intervals).position, 2);
+  assert.equal(getCardioStageForTimestamp(workBoundaryAt, executed, intervals).position, 1);
+  assert.equal(getCardioStageForTimestamp(restBoundaryAt, executed, intervals).position, 3);
+});
+
+test("a first phase anchored at zero assigns samples from the authoritative timer start", () => {
+  const schedule = getCardioWorkoutStageSchedule({
+    warmup: { durationSeconds: 180, speedMetersPerSecond: 1.2 },
+  });
+  const executed = createExecutedCardioStageTimeline(schedule, [
+    { phaseIndex: 0, actualElapsedEndSeconds: 180, actualElapsedStartSeconds: 0 },
+  ]);
+  const startedAt = "2026-12-14T10:00:00.000Z";
+  const intervals = [{
+    activeElapsedEndSeconds: 180,
+    activeElapsedStartSeconds: 0,
+    endedAt: "2026-12-14T10:03:00.000Z",
+    startedAt,
+  }];
+
+  assert.deepEqual(executed.map((stage) => [stage.activeElapsedStartSeconds, stage.activeElapsedEndSeconds]), [[0, 180]]);
+  assert.equal(getCardioStageForTimestamp(startedAt, executed, intervals).position, 0);
+});

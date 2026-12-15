@@ -470,29 +470,41 @@ export function createExecutedCardioStageTimeline(
       .filter(Boolean)
   );
 
-  return (Array.isArray(prescribedStageSchedule) ? prescribedStageSchedule : [])
-    .flatMap((stage) => {
-      const execution = phaseExecutions.get(Number(stage.parentPhaseIndex));
-      if (!execution) return [];
+  const stages = Array.isArray(prescribedStageSchedule)
+    ? prescribedStageSchedule
+    : [];
 
-      const activeElapsedStartSeconds = Math.max(
-        execution.start,
-        execution.start + Number(stage.phaseElapsedStartSeconds || 0)
-      );
-      const activeElapsedEndSeconds = Math.min(
+  return stages.flatMap((stage, index) => {
+    const execution = phaseExecutions.get(Number(stage.parentPhaseIndex));
+    if (!execution) return [];
+
+    const activeElapsedStartSeconds = Math.max(
+      execution.start,
+      execution.start + Number(stage.phaseElapsedStartSeconds || 0)
+    );
+    const nextStage = stages[index + 1];
+    const isFinalStage =
+      !nextStage ||
+      Number(nextStage.parentPhaseIndex) !== Number(stage.parentPhaseIndex);
+    // Earlier stages preserve their prescribed workload-change boundaries.
+    // When a parent phase runs long, its last target remains active until the
+    // phase actually ends, preventing an unassigned gap before the next phase.
+    const activeElapsedEndSeconds = isFinalStage
+      ? execution.end
+      : Math.min(
         execution.end,
         execution.start + Number(stage.phaseElapsedEndSeconds || 0)
       );
 
-      if (activeElapsedEndSeconds <= activeElapsedStartSeconds) return [];
+    if (activeElapsedEndSeconds <= activeElapsedStartSeconds) return [];
 
-      return [{
-        activeElapsedEndSeconds,
-        activeElapsedStartSeconds,
-        parentPhaseIndex: stage.parentPhaseIndex,
-        position: stage.position,
-        target: structuredClone(stage.target || {}),
-      }];
+    return [{
+      activeElapsedEndSeconds,
+      activeElapsedStartSeconds,
+      parentPhaseIndex: stage.parentPhaseIndex,
+      position: stage.position,
+      target: structuredClone(stage.target || {}),
+    }];
     });
 }
 

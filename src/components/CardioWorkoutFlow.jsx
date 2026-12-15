@@ -2597,7 +2597,9 @@ function CardioWorkoutSession({
       if (!intervalTimerState.completed && intervalTimerState.phaseIndex < workoutPhases.length) {
         startPhaseExecution(
           intervalTimerState.phaseIndex,
-          getActualElapsedTimerSeconds(),
+          // The timer and its authoritative run interval begin at startedAt.
+          // Do not let the first effect's render delay create a leading gap.
+          0,
           startedAt
         );
       }
