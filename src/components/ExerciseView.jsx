@@ -2689,9 +2689,11 @@ export default function ExerciseView({
             style={{
               background: "var(--surface-raised)",
               borderRadius: "8px",
+              display: "grid",
+              gridTemplateRows: "auto minmax(0, 1fr) auto",
               maxHeight: "calc(100vh - 32px)",
               maxWidth: "520px",
-              overflow: "auto",
+              overflow: "hidden",
               padding: "14px",
               width: "100%",
             }}
@@ -2707,43 +2709,62 @@ export default function ExerciseView({
                 : "Edit Custom Exercise"}
             </h2>
 
-            {renderExerciseForm(editingDraft, setEditingDraft, {
-              compact: true,
-            })}
+            <div
+              style={{
+                minHeight: 0,
+                overflowY: "auto",
+                padding: "0 2px 12px",
+              }}
+            >
+              {renderExerciseForm(editingDraft, setEditingDraft, {
+                compact: true,
+              })}
 
-            {editingSaveStatus && (
-              <div
-                style={{
-                  color: editingSaveStatus.startsWith("Unable")
-                    ? "var(--danger-text)"
-                    : "var(--text-muted)",
-                  fontSize: "12px",
-                  marginTop: "10px",
-                }}
-              >
-                {editingSaveStatus}
-              </div>
-            )}
+              {editingSaveStatus && (
+                <div
+                  style={{
+                    color: editingSaveStatus.startsWith("Unable")
+                      ? "var(--danger-text)"
+                      : "var(--text-muted)",
+                    fontSize: "12px",
+                    marginTop: "10px",
+                  }}
+                >
+                  {editingSaveStatus}
+                </div>
+              )}
+            </div>
 
             <div
               style={{
-                display: "flex",
+                borderTop: "1px solid var(--border)",
+                display: "grid",
                 gap: "8px",
-                justifyContent: "flex-end",
-                marginTop: "12px",
+                gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+                margin: "0 -14px -14px",
+                padding: "12px 14px",
               }}
             >
               <button
+                aria-label="Cancel exercise changes"
+                className="app-secondary-action"
                 onClick={() => {
                   setEditingExercise(null);
                   setEditingDraft(emptyDraft);
                   setEditingSaveStatus("");
                 }}
+                style={{ minHeight: "52px", width: "100%" }}
                 type="button"
               >
                 Cancel
               </button>
-              <button onClick={saveEdit} type="button">
+              <button
+                aria-label="Save exercise changes"
+                className="app-primary-action"
+                onClick={saveEdit}
+                style={{ minHeight: "52px", width: "100%" }}
+                type="button"
+              >
                 Save
               </button>
             </div>
