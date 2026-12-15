@@ -1,6 +1,12 @@
 import { isSupabaseConfigured, supabase } from "./supabaseClient";
 import { skipBlockedRemoteWrite } from "./remoteWritePolicy";
 import { roundCardioDurationSeconds } from "../utils/cardioWorkouts";
+import {
+  createCloudCardioResults,
+  hydrateCardioCloudResults,
+  mergeDownloadedCardioHistory,
+  restoreCardioCompletionMetadata,
+} from "../utils/cardioCloudSerialization";
 
 const LOCAL_APP_SOURCE = "local_app";
 
@@ -40,6 +46,7 @@ function templateToCloud(template, userId) {
 export function logToCloud(log, userId) {
   const results = log.results || {};
   const heartRate = results.heartRate || {};
+  const cloudResults = createCloudCardioResults(log);
 
   return {
     average_heart_rate_bpm: heartRate.averageBeatsPerMinute ?? null,
@@ -71,7 +78,7 @@ export function logToCloud(log, userId) {
     power_watts: results.powerWatts ?? null,
     prescription: log.prescription || {},
     resistance_value: results.resistance ?? null,
-    results,
+    results: cloudResults,
     source: LOCAL_APP_SOURCE,
     source_key: String(log.id),
     started_at: log.startedAt || null,
@@ -223,28 +230,14 @@ function cloudTemplateToLocal(template) {
   };
 }
 
-function cloudLogToLocal(log, segments = [], heartRateSamples = []) {
-  const existingResults = log.results || {};
-  const existingHeartRate = existingResults.heartRate || {};
-  const typedHeartRate = {
-    averageBeatsPerMinute:
-      log.average_heart_rate_bpm ?? existingHeartRate.averageBeatsPerMinute,
-    maximumBeatsPerMinute:
-      log.maximum_heart_rate_bpm ?? existingHeartRate.maximumBeatsPerMinute,
-    minimumBeatsPerMinute:
-      log.minimum_heart_rate_bpm ?? existingHeartRate.minimumBeatsPerMinute,
-    source: existingHeartRate.source,
-    samples:
-      heartRateSamples.length > 0
-        ? heartRateSamples.map((sample) => ({
-            beatsPerMinute: sample.beats_per_minute,
-            sampledAt: sample.sampled_at,
-            ...(sample.source_name ? { sourceName: sample.source_name } : {}),
-          }))
-        : existingHeartRate.samples || [],
-  };
+export function cloudLogToLocal(log, segments = [], heartRateSamples = []) {
+  const { completionMetadata, results: hydratedResults } = hydrateCardioCloudResults(
+    log,
+    heartRateSamples
+  );
+  const existingResults = hydratedResults;
   const results = {
-    ...existingResults,
+    ...hydratedResults,
     averageSpeedMetersPerSecond:
       log.average_speed_meters_per_second ?? existingResults.averageSpeedMetersPerSecond,
     caloriesKilocalories:
@@ -266,12 +259,9 @@ function cloudLogToLocal(log, segments = [], heartRateSamples = []) {
       log.moving_duration_seconds ?? existingResults.movingDurationSeconds,
     powerWatts: log.power_watts ?? existingResults.powerWatts,
     resistance: log.resistance_value ?? existingResults.resistance,
-    ...(Object.values(typedHeartRate).some((value) =>
-      Array.isArray(value) ? value.length > 0 : value != null
-    ) ? { heartRate: typedHeartRate } : {}),
   };
 
-  return {
+  return restoreCardioCompletionMetadata({
     completedAt: log.completed_at,
     createdAt: log.created_at,
     endedAt: log.ended_at || null,
@@ -298,7 +288,7 @@ function cloudLogToLocal(log, segments = [], heartRateSamples = []) {
         : parseLocalSourceKey(log.template_source_key),
     templateName: log.template_name || "",
     updatedAt: log.updated_at,
-  };
+  }, completionMetadata);
 }
 
 export async function downloadCardioWorkouts(
@@ -366,11 +356,14 @@ export async function downloadCardioWorkouts(
   return {
     history: keepLocalOnly
       ? localHistory
-      : (logResponse.data || []).map((log) =>
-          cloudLogToLocal(
-            log,
-            segmentsByLogId.get(log.id) || [],
-            heartRateByLogId.get(log.id) || []
+      : mergeDownloadedCardioHistory(
+          localHistory,
+          (logResponse.data || []).map((log) =>
+            cloudLogToLocal(
+              log,
+              segmentsByLogId.get(log.id) || [],
+              heartRateByLogId.get(log.id) || []
+            )
           )
         ),
     templates: keepLocalOnly
