@@ -488,6 +488,9 @@ export default function TemplateView({
         templateExercise?.bodyweight_load_percent ??
         resolvedLibraryExercise?.bodyweightLoadPercent ??
         resolvedLibraryExercise?.bodyweight_load_percent,
+      minimumWeightIncrement:
+        resolvedLibraryExercise?.minimumWeightIncrement ??
+        templateExercise?.minimumWeightIncrement,
     };
   }
 
@@ -525,6 +528,9 @@ export default function TemplateView({
         templateExercise.id,
       imageAlt: libraryExercise?.imageAlt || templateExercise.imageAlt || "",
       imageUrl: libraryExercise?.imageUrl || templateExercise.imageUrl || "",
+      minimumWeightIncrement:
+        libraryExercise?.minimumWeightIncrement ??
+        templateExercise.minimumWeightIncrement,
       muscles,
       primaryMuscles: muscles.length > 0 ? [muscles[0]] : [],
       primary_muscles: muscles.length > 0 ? [muscles[0]] : [],

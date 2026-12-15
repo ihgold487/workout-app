@@ -32,6 +32,10 @@ import {
   getExerciseModalities,
   hasExerciseModality,
 } from "../utils/exerciseModalities";
+import {
+  getAvailableMinimumWeightIncrements,
+  getExerciseWeightIncrement,
+} from "../utils/weightIncrement";
 import ExerciseDetailDialog from "./ExerciseDetailDialog";
 import BenchmarkTrophy from "./BenchmarkTrophy";
 import ExerciseThumbnail from "./ExerciseThumbnail";
@@ -70,6 +74,7 @@ const emptyDraft = {
   description: "",
   equipment: "",
   imageUrl: "",
+  minimumWeightIncrement: "",
   name: "",
   primaryMuscle: "Other",
   secondaryMuscles: [],
@@ -135,6 +140,7 @@ function getExerciseDraft(exercise = {}) {
     description: exercise.description || exercise.note || "",
     equipment: exercise.equipment?.[0] || "",
     imageUrl: exercise.imageUrl || exercise.image_url || "",
+    minimumWeightIncrement: String(getExerciseWeightIncrement(exercise)),
     name: exercise.name || "",
     primaryMuscle: muscles[0] || "Other",
     secondaryMuscles: muscles.slice(1),
@@ -162,6 +168,7 @@ function exerciseFromDraft(draft, existing = {}) {
     description: draft.description.trim(),
     equipment: draft.equipment ? [draft.equipment] : [],
     imageUrl: draft.imageUrl.trim(),
+    minimumWeightIncrement: Number(draft.minimumWeightIncrement) || undefined,
     muscles,
     name: draft.name.trim(),
     note: existing.builtin ? "" : draft.description.trim(),
@@ -214,6 +221,7 @@ export default function ExerciseView({
   exerciseLibrary,
   history = [],
   onUpdateHistoryWorkoutSet,
+  plateInventory = {},
   session = null,
   setExerciseLibrary,
   setExerciseMetadata,
@@ -577,11 +585,16 @@ export default function ExerciseView({
     }
 
     const note = String(exercise.description || exercise.note || "").trim();
+    const minimumWeightIncrement = Number(exercise.minimumWeightIncrement);
 
     setExerciseMetadata((currentMetadata) => ({
       ...currentMetadata,
       [exerciseId]: {
         ...(currentMetadata?.[exerciseId] || {}),
+        minimumWeightIncrement:
+          Number.isFinite(minimumWeightIncrement) && minimumWeightIncrement > 0
+            ? minimumWeightIncrement
+            : undefined,
         note,
       },
     }));
@@ -608,7 +621,37 @@ export default function ExerciseView({
 
     if (editingExercise.builtin) {
       if (!trainerCanAddBuiltIns) {
-        setEditingSaveStatus("Only trainer admins can edit built-in exercises.");
+        const { minimumWeightIncrement: originalIncrement, ...originalDraft } =
+          getExerciseDraft(editingExercise);
+        const { minimumWeightIncrement: nextIncrement, ...nextDraft } =
+          editingDraft;
+
+        if (JSON.stringify(originalDraft) !== JSON.stringify(nextDraft)) {
+          setEditingSaveStatus(
+            "Built-in exercise details are shared. Only Minimum increment can be changed here."
+          );
+          return;
+        }
+
+        const savedExercise = {
+          ...editingExercise,
+          minimumWeightIncrement: Number(nextIncrement) || Number(originalIncrement),
+        };
+
+        setExerciseLibrary(
+          exerciseLibrary.map((exercise) =>
+            exercise.id === editingExercise.id ? savedExercise : exercise
+          )
+        );
+        saveExerciseNoteToMetadata(savedExercise);
+        setDetailExercise((currentExercise) =>
+          currentExercise?.id === editingExercise.id
+            ? savedExercise
+            : currentExercise
+        );
+        setEditingExercise(null);
+        setEditingDraft(emptyDraft);
+        setEditingSaveStatus("");
         return;
       }
 
@@ -637,6 +680,7 @@ export default function ExerciseView({
             ? savedExercise
             : currentExercise
         );
+        saveExerciseNoteToMetadata(savedExercise);
         setEditingExercise(null);
         setEditingDraft(emptyDraft);
         setEditingSaveStatus("");
@@ -1415,6 +1459,49 @@ export default function ExerciseView({
         </select>
       </label>
     );
+    const minimumWeightIncrementOptions = getAvailableMinimumWeightIncrements(
+      {
+        equipment: formDraft.equipment ? [formDraft.equipment] : [],
+        minimumWeightIncrement: formDraft.minimumWeightIncrement,
+      },
+      plateInventory
+    );
+    const minimumWeightIncrementSelect = (
+      <label
+        style={{
+          display: "grid",
+          gap: "4px",
+          maxWidth: isImageLayout ? "180px" : undefined,
+        }}
+      >
+        <span
+          style={{
+            color: "var(--text-muted)",
+            fontSize: "12px",
+            fontWeight: "bold",
+          }}
+        >
+          Minimum increment
+        </span>
+        <select
+          aria-label="Minimum increment"
+          onChange={(event) =>
+            setFormDraft({
+              ...formDraft,
+              minimumWeightIncrement: event.target.value,
+            })
+          }
+          style={{ boxSizing: "border-box", width: "100%" }}
+          value={String(formDraft.minimumWeightIncrement)}
+        >
+          {minimumWeightIncrementOptions.map((value) => (
+            <option key={value} value={String(value)}>
+              {value} lb
+            </option>
+          ))}
+        </select>
+      </label>
+    );
     const benchmarkSelect = (
       <label
         style={{
@@ -1559,6 +1646,13 @@ export default function ExerciseView({
             >
               {benchmarkSelect}
             </div>
+            <div
+              style={{
+                gridColumn: "1 / -1",
+              }}
+            >
+              {minimumWeightIncrementSelect}
+            </div>
             {benchmarkFamilySelect && (
               <div
                 style={{
@@ -1575,6 +1669,7 @@ export default function ExerciseView({
             {equipmentSelect}
             {benchmarkSelect}
             {benchmarkFamilySelect}
+            {minimumWeightIncrementSelect}
             {bodyweightSelect}
             <div
               style={{
@@ -2247,10 +2342,7 @@ export default function ExerciseView({
           history={history}
           onClose={() => setDetailExercise(null)}
           onEdit={
-            isTrainerTargetSelf &&
-            (!detailExercise.builtin || trainerCanAddBuiltIns)
-              ? startEdit
-              : undefined
+            isTrainerTargetSelf ? startEdit : undefined
           }
           onUpdateHistoryWorkoutSet={onUpdateHistoryWorkoutSet}
         />

@@ -14385,6 +14385,7 @@ export default function App() {
         exerciseLibrary={exerciseLibrary}
         history={history}
         onUpdateHistoryWorkoutSet={updateHistoryWorkoutSet}
+        plateInventory={plateInventory}
         session={authSession}
         setExerciseLibrary={(nextExerciseLibrary) => {
           setExerciseLibrary(nextExerciseLibrary);

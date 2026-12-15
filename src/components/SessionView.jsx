@@ -971,6 +971,9 @@ export default function SessionView({
         sessionExercise.exerciseId || libraryExercise?.id || sessionExercise.id,
       imageAlt: libraryExercise?.imageAlt || sessionExercise.imageAlt || "",
       imageUrl: libraryExercise?.imageUrl || sessionExercise.imageUrl || "",
+      minimumWeightIncrement:
+        libraryExercise?.minimumWeightIncrement ??
+        sessionExercise.minimumWeightIncrement,
       muscles,
     };
   }
@@ -1144,6 +1147,9 @@ export default function SessionView({
             exercise?.bodyweight_load_percent ??
             libraryExercise.bodyweightLoadPercent ??
             libraryExercise.bodyweight_load_percent,
+          minimumWeightIncrement:
+            libraryExercise.minimumWeightIncrement ??
+            exercise?.minimumWeightIncrement,
         }
       : exercise;
   }

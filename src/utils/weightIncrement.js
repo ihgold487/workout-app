@@ -49,6 +49,10 @@ export function getExerciseWeightIncrement(
   workingWeight = null
 ) {
   const override =
+    exercise?.minimumWeightIncrement ??
+    exercise?.minimum_weight_increment ??
+    exercise?.metadata?.minimumWeightIncrement ??
+    exercise?.metadata?.minimum_weight_increment ??
     exercise?.weightIncrement ??
     exercise?.weight_increment ??
     exercise?.metadata?.weightIncrement ??
@@ -76,6 +80,46 @@ export function getExerciseWeightIncrement(
   }
 
   return fallback;
+}
+
+// Adjustable dumbbells and plate-loaded bars change in pairs: one plate is
+// added to each side. Cable and machine stacks use an individual increment.
+export function getAvailableMinimumWeightIncrements(
+  exercise,
+  plateInventory = {}
+) {
+  const equipmentKey = normalizeEquipmentName(getPrimaryEquipment(exercise));
+  const usesOneInchPlates = equipmentKey.includes("dumbbell");
+  const usesTwoInchPlates = [
+    "barbell",
+    "ez bar",
+    "ez curl bar",
+    "landmine",
+    "smith",
+    "smith machine",
+    "trap bar",
+    "tricep bar",
+  ].includes(equipmentKey);
+  const getAvailablePlateWeights = (categoryKeys, requiredCount) =>
+    categoryKeys.flatMap((categoryKey) =>
+      (plateInventory?.[categoryKey] || [])
+        .filter(
+          (plate) =>
+            Number(plate?.count) >= requiredCount &&
+            Number.isFinite(Number(plate?.weight))
+        )
+        .map((plate) => Number(plate.weight))
+    );
+  const available = usesOneInchPlates
+    ? getAvailablePlateWeights(["oneInch"], 2).map((weight) => weight * 2)
+    : usesTwoInchPlates
+      ? getAvailablePlateWeights(["twoInch"], 2).map((weight) => weight * 2)
+      : getAvailablePlateWeights(["oneInch", "twoInch"], 1);
+  const current = getExerciseWeightIncrement(exercise);
+
+  return [...new Set([...available, current])]
+    .filter((increment) => Number.isFinite(increment) && increment > 0)
+    .sort((left, right) => left - right);
 }
 
 export function roundWeightToIncrement(value, increment) {

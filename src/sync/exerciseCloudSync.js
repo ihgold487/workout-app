@@ -328,6 +328,14 @@ function normalizeE1RMMetadata(value) {
   };
 }
 
+function normalizeMinimumWeightIncrement(value) {
+  const numericValue = Number(value);
+
+  return Number.isFinite(numericValue) && numericValue > 0
+    ? numericValue
+    : null;
+}
+
 function compactObject(value) {
   return Object.fromEntries(
     Object.entries(value).filter(
@@ -346,6 +354,9 @@ function localExercisePreferenceToCloud(
   const localMetadata = exerciseMetadata?.[exercise.id] || {};
   const latestE1RM = normalizeE1RMMetadata(localMetadata.latestE1RM);
   const maxE1RM = normalizeE1RMMetadata(localMetadata.maxE1RM);
+  const minimumWeightIncrement = normalizeMinimumWeightIncrement(
+    localMetadata.minimumWeightIncrement ?? exercise.minimumWeightIncrement
+  );
 
   return {
     exclude_from_plans: isInactive,
@@ -358,6 +369,7 @@ function localExercisePreferenceToCloud(
       localExerciseId: exercise.id,
       localExerciseType: exercise.builtin ? "builtin" : "custom",
       maxE1RM,
+      minimumWeightIncrement,
       syncedAt: new Date().toISOString(),
     }),
     notes: String(localMetadata.note || "").trim() || null,
@@ -370,12 +382,31 @@ function cloudPreferenceMetadataToLocal(preference) {
   const metadata = preference?.metadata || {};
   const latestE1RM = normalizeE1RMMetadata(metadata.latestE1RM);
   const maxE1RM = normalizeE1RMMetadata(metadata.maxE1RM);
+  const minimumWeightIncrement = normalizeMinimumWeightIncrement(
+    metadata.minimumWeightIncrement
+  );
 
   return compactObject({
     latestE1RM,
     maxE1RM,
+    minimumWeightIncrement,
     note: String(preference?.notes || "").trim() || null,
   });
+}
+
+function applyPreferenceMinimumWeightIncrement(exercise, preference) {
+  const minimumWeightIncrement = normalizeMinimumWeightIncrement(
+    preference?.metadata?.minimumWeightIncrement
+  );
+
+  if (minimumWeightIncrement == null) {
+    return exercise;
+  }
+
+  return {
+    ...exercise,
+    minimumWeightIncrement,
+  };
 }
 
 function mergePreferenceMetadata(
@@ -633,10 +664,10 @@ export async function downloadExerciseLibraryWithPreferences(
     matchedCloudExerciseIds.add(cloudExercise.id);
 
     const preference = preferencesByExerciseId.get(cloudExercise.id);
-    const nextExercise = {
+    const nextExercise = applyPreferenceMinimumWeightIncrement({
       ...applyCloudExerciseMetadata(exercise, cloudExercise),
       active: getPreferenceStatus(preference),
-    };
+    }, preference);
     nextExerciseMetadata = mergePreferenceMetadata(
       nextExerciseMetadata,
       nextExercise,
@@ -666,10 +697,10 @@ export async function downloadExerciseLibraryWithPreferences(
       const localExercise = cloudExerciseToLocal(exercise);
       const preference = preferencesByExerciseId.get(exercise.id);
 
-      const nextExercise = {
+      const nextExercise = applyPreferenceMinimumWeightIncrement({
         ...localExercise,
         active: getPreferenceStatus(preference),
-      };
+      }, preference);
       nextExerciseMetadata = mergePreferenceMetadata(
         nextExerciseMetadata,
         nextExercise,
@@ -693,10 +724,10 @@ export async function downloadExerciseLibraryWithPreferences(
       const localExercise = cloudExerciseToLocal(exercise);
       const preference = preferencesByExerciseId.get(exercise.id);
 
-      const nextExercise = {
+      const nextExercise = applyPreferenceMinimumWeightIncrement({
         ...localExercise,
         active: getPreferenceStatus(preference),
-      };
+      }, preference);
       nextExerciseMetadata = mergePreferenceMetadata(
         nextExerciseMetadata,
         nextExercise,

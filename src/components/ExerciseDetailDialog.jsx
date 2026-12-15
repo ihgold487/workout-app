@@ -3136,6 +3136,16 @@ export default function ExerciseDetailDialog({
                     justifyContent: "space-between",
                   }}
                 >
+                  <strong>Minimum increment:</strong>
+                  <span>{getExerciseWeightIncrement(exercise)} lb</span>
+                </div>
+                <div
+                  style={{
+                    alignItems: "center",
+                    display: "flex",
+                    justifyContent: "space-between",
+                  }}
+                >
                   <strong>Bodyweight e1RM %:</strong>
                   <span>{getBodyweightLoadPercent(exercise)}%</span>
                 </div>
