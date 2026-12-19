@@ -3525,8 +3525,12 @@ function NutritionDateCalendar({
   bodyWeightEntries = [],
   bloodPressureSessions = [],
   entries = [],
+  onExploreBloodPressure,
+  onExploreBodyWeight,
+  onExploreWaistCircumference,
   onSelectDate,
   selectedDate,
+  waistCircumferenceEntries = [],
 }) {
   const selectedDateObject = parseLocalDateKey(selectedDate);
   const today = new Date();
@@ -3553,6 +3557,34 @@ function NutritionDateCalendar({
   const bloodPressureDates = useMemo(
     () => new Set(bloodPressureSessions.map(getBloodPressureSessionDate).filter(Boolean)),
     [bloodPressureSessions]
+  );
+  const waistCircumferenceDates = useMemo(
+    () =>
+      new Set(
+        waistCircumferenceEntries.map((entry) => entry.date).filter(Boolean)
+      ),
+    [waistCircumferenceEntries]
+  );
+  const selectedBodyWeight = useMemo(
+    () => bodyWeightEntries.find((entry) => entry.date === selectedDateKey) || null,
+    [bodyWeightEntries, selectedDateKey]
+  );
+  const selectedWaistCircumference = useMemo(
+    () =>
+      waistCircumferenceEntries.find((entry) => entry.date === selectedDateKey) ||
+      null,
+    [selectedDateKey, waistCircumferenceEntries]
+  );
+  const selectedBloodPressureSessions = useMemo(
+    () =>
+      bloodPressureSessions.filter(
+        (session) => getBloodPressureSessionDate(session) === selectedDateKey
+      ),
+    [bloodPressureSessions, selectedDateKey]
+  );
+  const selectedEntries = useMemo(
+    () => entries.filter((entry) => entry.date === selectedDateKey),
+    [entries, selectedDateKey]
   );
   const weekStart = startOfMondayWeek(today);
   const weekDays = Array.from({ length: 7 }, (_, index) => {
@@ -3711,6 +3743,18 @@ function NutritionDateCalendar({
                       }}
                     />
                   )}
+                  {waistCircumferenceDates.has(dateKey) && (
+                    <span
+                      style={{
+                        background: "#7c3aed",
+                        borderRadius: "999px",
+                        height: "8px",
+                        marginLeft: "-1px",
+                        marginRight: "-1px",
+                        width: "8px",
+                      }}
+                    />
+                  )}
                   {entryDates.has(dateKey) && (
                     <span
                       style={{
@@ -3818,7 +3862,6 @@ function NutritionDateCalendar({
                     }
 
                     selectDate(date);
-                    setExpanded(false);
                   }}
                   style={{
                     alignItems: "center",
@@ -3873,6 +3916,18 @@ function NutritionDateCalendar({
                         }}
                       />
                     )}
+                    {date && waistCircumferenceDates.has(dateKey) && (
+                      <span
+                        style={{
+                          background: selected ? "#fff" : "#7c3aed",
+                          borderRadius: "999px",
+                          height: "8px",
+                          marginLeft: "-1px",
+                          marginRight: "-1px",
+                          width: "8px",
+                        }}
+                      />
+                    )}
                     {date && entryDates.has(dateKey) && (
                       <span
                         style={{
@@ -3892,6 +3947,98 @@ function NutritionDateCalendar({
               );
             })}
           </div>
+          {(selectedBodyWeight ||
+            selectedWaistCircumference ||
+            selectedBloodPressureSessions.length > 0 ||
+            selectedEntries.length > 0) && (
+            <section
+              aria-label={`Logs for ${selectedDateKey}`}
+              style={{
+                background: "var(--surface-muted)",
+                border: "1px solid var(--border)",
+                borderRadius: "8px",
+                display: "grid",
+                gap: "6px",
+                padding: "10px",
+              }}
+            >
+              <strong style={{ fontSize: "13px" }}>
+                {selectedDateKey} logs
+              </strong>
+              {selectedBodyWeight && (
+                <button
+                  onClick={onExploreBodyWeight}
+                  style={{
+                    alignItems: "center",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    minHeight: "40px",
+                  }}
+                  type="button"
+                >
+                  <span style={{ alignItems: "center", display: "inline-flex", gap: "7px" }}>
+                    <Scale color="#ef6c00" size={17} />
+                    Body weight
+                  </span>
+                  <strong>
+                    {selectedBodyWeight.weight} {selectedBodyWeight.unit || "lb"}
+                  </strong>
+                </button>
+              )}
+              {selectedWaistCircumference && (
+                <button
+                  onClick={onExploreWaistCircumference}
+                  style={{
+                    alignItems: "center",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    minHeight: "40px",
+                  }}
+                  type="button"
+                >
+                  <span style={{ alignItems: "center", display: "inline-flex", gap: "7px" }}>
+                    <Ruler color="#7c3aed" size={17} />
+                    Waist circumference
+                  </span>
+                  <strong>
+                    {selectedWaistCircumference.value}{" "}
+                    {selectedWaistCircumference.unit || "cm"}
+                  </strong>
+                </button>
+              )}
+              {selectedBloodPressureSessions.length > 0 && (
+                <button
+                  onClick={onExploreBloodPressure}
+                  style={{
+                    alignItems: "center",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    minHeight: "40px",
+                  }}
+                  type="button"
+                >
+                  <span style={{ alignItems: "center", display: "inline-flex", gap: "7px" }}>
+                    <HeartPulse color="#c62828" size={17} />
+                    Blood pressure
+                  </span>
+                  <strong>
+                    {selectedBloodPressureSessions.length} {" "}
+                    {selectedBloodPressureSessions.length === 1
+                      ? "session"
+                      : "sessions"}
+                  </strong>
+                </button>
+              )}
+              {selectedEntries.length > 0 && (
+                <div
+                  style={{ color: "var(--text-muted)", fontSize: "13px" }}
+                >
+                  Food · {selectedEntries.length}{" "}
+                  {selectedEntries.length === 1 ? "entry" : "entries"}
+                </div>
+              )}
+            </section>
+          )}
           <button
             onClick={() => {
               const nextToday = new Date();
@@ -4616,13 +4763,6 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
   const latestBloodPressureAverage = useMemo(
     () => getBloodPressureAverage(latestBloodPressureSession?.readings),
     [latestBloodPressureSession]
-  );
-  const selectedDateBloodPressureSessions = useMemo(
-    () =>
-      bloodPressureSessions
-        .filter((session) => getBloodPressureSessionDate(session) === selectedDate)
-        .sort((left, right) => String(right.recordedAt).localeCompare(String(left.recordedAt))),
-    [bloodPressureSessions, selectedDate]
   );
   const totals = useMemo(() => totalEntries(dayEntries), [dayEntries]);
   const mealGroups = useMemo(
@@ -8003,42 +8143,14 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
                 bodyWeightEntries={bodyWeightEntries}
                 bloodPressureSessions={bloodPressureSessions}
                 entries={entries}
+                onExploreBloodPressure={() => setBloodPressureSheetOpen(true)}
+                onExploreBodyWeight={() => setWeightSheetOpen(true)}
+                onExploreWaistCircumference={() => setWaistSheetOpen(true)}
                 selectedDate={selectedDate}
                 onSelectDate={setSelectedDate}
+                waistCircumferenceEntries={waistCircumferenceEntries}
               />
             </div>
-
-            {selectedDateBloodPressureSessions.length > 0 && (
-              <section
-                aria-label="Blood pressure for selected day"
-                style={{
-                  background: "color-mix(in srgb, #c62828 8%, var(--surface-raised))",
-                  border: "1px solid color-mix(in srgb, #c62828 28%, var(--border))",
-                  borderRadius: "10px",
-                  display: "grid",
-                  gap: "8px",
-                  padding: "10px",
-                }}
-              >
-                <span style={{ alignItems: "center", display: "inline-flex", gap: "6px" }}>
-                  <HeartPulse color="#c62828" size={18} />
-                  <strong>Blood pressure</strong>
-                </span>
-                {selectedDateBloodPressureSessions.map((session) => {
-                  const average = getBloodPressureAverage(session.readings);
-                  const time = new Date(session.recordedAt);
-                  return (
-                    <span key={session.id} style={{ color: "var(--text-muted)", fontSize: "13px" }}>
-                      <strong style={{ color: "var(--text-h)" }}>{formatBloodPressureReading(average)} average</strong>
-                      {Number.isFinite(time.getTime())
-                        ? ` · ${time.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
-                        : ""}
-                      {` · ${session.readings.map(formatBloodPressureReading).join(", ")}`}
-                    </span>
-                  );
-                })}
-              </section>
-            )}
 
             <section
               className="nutrition-view__macro-summary"

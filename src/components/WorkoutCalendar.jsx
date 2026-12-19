@@ -6,10 +6,8 @@ import {
   Coffee,
   Copy,
   Dumbbell,
-  Heart,
   Pencil,
   Play,
-  Scale,
   Sun,
   Sunrise,
   Sunset,
@@ -1750,9 +1748,7 @@ export default function WorkoutCalendar({
       foodTotals: totalFoods(foods),
       hasActivity:
         workouts.length > 0 ||
-        cardioWorkouts.length > 0 ||
-        foods.length > 0 ||
-        Boolean(bodyWeight),
+        cardioWorkouts.length > 0,
       workouts,
     };
   };
@@ -1770,50 +1766,26 @@ export default function WorkoutCalendar({
       }}
     >
       {summary.workouts.length > 0 && (
-        <span
-          style={{
-            background: "#2e7d32",
-            borderRadius: "999px",
-            height: "8px",
-            marginRight: "-1px",
-            width: "8px",
-          }}
+        <Dumbbell
+          aria-label="Strength workout"
+          color="#2e7d32"
+          size={13}
+          strokeWidth={2.6}
         />
       )}
       {summary.cardioWorkouts.length > 0 && (
-        <Heart
+        <span
           style={{
-            marginLeft: "-1px",
-            marginRight: "-1px",
+            background: CARDIO_WORKOUT_COLOR,
+            display: "block",
+            height: "20px",
+            marginLeft: "1px",
+            mask: "url('/cardio-workouts-icon.png') center / contain no-repeat",
+            WebkitMask:
+              "url('/cardio-workouts-icon.png') center / contain no-repeat",
+            width: "20px",
           }}
           aria-hidden="true"
-          color={CARDIO_WORKOUT_COLOR}
-          fill={CARDIO_WORKOUT_COLOR}
-          size={10}
-          strokeWidth={2.5}
-        />
-      )}
-      {summary.bodyWeight && (
-        <span
-          style={{
-            background: "#ef6c00",
-            borderRadius: "999px",
-            height: "8px",
-            marginLeft: "-1px",
-            marginRight: "-1px",
-            width: "8px",
-          }}
-        />
-      )}
-      {summary.foods.length > 0 && (
-        <span
-          style={{
-            background: "#fbc02d",
-            borderRadius: "999px",
-            height: "8px",
-            marginLeft: "-1px",
-            width: "8px",
-          }}
         />
       )}
     </div>
@@ -2242,92 +2214,6 @@ export default function WorkoutCalendar({
                           </div>
                         )}
 
-                        {summary.bodyWeight && (
-                          <div>
-                            <div
-                              style={{
-                                alignItems: "center",
-                                display: "flex",
-                                fontSize: "13px",
-                                fontWeight: "bold",
-                                gap: "6px",
-                                marginBottom: "4px",
-                              }}
-                            >
-                              <Scale size={15} color="#ef6c00" />
-                              Weight
-                            </div>
-                            <button
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                setSelectedWeight(summary.bodyWeight);
-                              }}
-                              style={{
-                                background: "var(--surface-muted)",
-                                border: "1px solid var(--border)",
-                                borderRadius: "8px",
-                                color: "var(--text-muted)",
-                                display: "block",
-                                fontSize: "13px",
-                                font: "inherit",
-                                padding: "8px",
-                                textAlign: "left",
-                                width: "100%",
-                              }}
-                              type="button"
-                            >
-                              {summary.bodyWeight.weight}{" "}
-                              {summary.bodyWeight.unit || "lb"}
-                            </button>
-                          </div>
-                        )}
-
-                        {summary.foods.length > 0 && (
-                          <div>
-                            <div
-                              style={{
-                                alignItems: "center",
-                                display: "flex",
-                                fontSize: "13px",
-                                fontWeight: "bold",
-                                gap: "6px",
-                                marginBottom: "4px",
-                              }}
-                            >
-                              <Utensils size={15} color="#fbc02d" />
-                              Food
-                            </div>
-                            <button
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                setExpandedFoodMeals({});
-                                setSelectedFoods({
-                                  date: getLocalDateKey(selectedDate),
-                                  foods: summary.foods,
-                                  totals: summary.foodTotals,
-                                });
-                              }}
-                              style={{
-                                background: "var(--surface-muted)",
-                                border: "1px solid var(--border)",
-                                borderRadius: "8px",
-                                color: "var(--text-muted)",
-                                display: "block",
-                                fontSize: "13px",
-                                font: "inherit",
-                                padding: "8px",
-                                textAlign: "left",
-                                width: "100%",
-                              }}
-                              type="button"
-                            >
-                              {formatMacro(summary.foodTotals.calories, "cal")} cal ·{" "}
-                              {formatMacro(summary.foodTotals.protein)} protein ·{" "}
-                              {formatMacro(summary.foodTotals.carbs)} carbs ·{" "}
-                              {formatMacro(summary.foodTotals.fat)} fat
-                            </button>
-                          </div>
-                        )}
                       </div>
                     );
                   })()}
