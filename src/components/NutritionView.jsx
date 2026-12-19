@@ -3727,47 +3727,23 @@ function NutritionDateCalendar({
                   style={{
                     alignItems: "center",
                     display: "flex",
-                    height: "9px",
+                    gap: "1px",
+                    height: "11px",
                     justifyContent: "center",
                     marginTop: "2px",
                   }}
                 >
                   {bodyWeightDates.has(dateKey) && (
-                    <span
-                      style={{
-                        background: "#ef6c00",
-                        borderRadius: "999px",
-                        height: "8px",
-                        marginRight: entryDates.has(dateKey) ? "-1px" : 0,
-                        width: "8px",
-                      }}
-                    />
+                    <Scale color="#ef6c00" size={10} strokeWidth={2.6} />
                   )}
                   {waistCircumferenceDates.has(dateKey) && (
-                    <span
-                      style={{
-                        background: "#7c3aed",
-                        borderRadius: "999px",
-                        height: "8px",
-                        marginLeft: "-1px",
-                        marginRight: "-1px",
-                        width: "8px",
-                      }}
-                    />
+                    <Ruler color="#7c3aed" size={10} strokeWidth={2.6} />
                   )}
                   {entryDates.has(dateKey) && (
-                    <span
-                      style={{
-                        background: "#fbc02d",
-                        borderRadius: "999px",
-                        height: "8px",
-                        marginLeft: bodyWeightDates.has(dateKey) ? "-1px" : 0,
-                        width: "8px",
-                      }}
-                    />
+                    <Utensils color="#c49000" size={10} strokeWidth={2.6} />
                   )}
                   {bloodPressureDates.has(dateKey) && (
-                    <HeartPulse color="#c62828" fill="#c62828" size={10} strokeWidth={2.4} />
+                    <HeartPulse color="#c62828" size={10} strokeWidth={2.6} />
                   )}
                 </span>
               </span>
@@ -3901,46 +3877,22 @@ function NutritionDateCalendar({
                     style={{
                       alignItems: "center",
                       display: "flex",
-                      height: "8px",
+                      gap: "1px",
+                      height: "11px",
                       justifyContent: "center",
                     }}
                   >
                     {date && bodyWeightDates.has(dateKey) && (
-                      <span
-                        style={{
-                          background: "#ef6c00",
-                          borderRadius: "999px",
-                          height: "8px",
-                          marginRight: entryDates.has(dateKey) ? "-1px" : 0,
-                          width: "8px",
-                        }}
-                      />
+                      <Scale color="#ef6c00" size={10} strokeWidth={2.6} />
                     )}
                     {date && waistCircumferenceDates.has(dateKey) && (
-                      <span
-                        style={{
-                          background: selected ? "#fff" : "#7c3aed",
-                          borderRadius: "999px",
-                          height: "8px",
-                          marginLeft: "-1px",
-                          marginRight: "-1px",
-                          width: "8px",
-                        }}
-                      />
+                      <Ruler color="#7c3aed" size={10} strokeWidth={2.6} />
                     )}
                     {date && entryDates.has(dateKey) && (
-                      <span
-                        style={{
-                          background: "#fbc02d",
-                          borderRadius: "999px",
-                          height: "8px",
-                          marginLeft: bodyWeightDates.has(dateKey) ? "-1px" : 0,
-                          width: "8px",
-                        }}
-                      />
+                      <Utensils color="#c49000" size={10} strokeWidth={2.6} />
                     )}
                     {date && bloodPressureDates.has(dateKey) && (
-                      <HeartPulse color={selected ? "#fff" : "#c62828"} fill={selected ? "#fff" : "#c62828"} size={10} strokeWidth={2.4} />
+                      <HeartPulse color="#c62828" size={10} strokeWidth={2.6} />
                     )}
                   </span>
                 </button>
