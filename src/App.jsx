@@ -69,6 +69,8 @@ import NutritionView from "./components/NutritionView";
 import WeightPickerModal from "./components/WeightPickerModal";
 import WorkoutCalendar, { CompletedWorkoutSheet } from "./components/WorkoutCalendar";
 import WorkoutHistoryView from "./components/WorkoutHistoryView";
+import CardioCompanionHome from "./components/CardioCompanionHome";
+import CardioCompanionSettings from "./components/CardioCompanionSettings";
 import {
   CompletedCardioWorkoutSheet,
   CardioWorkoutDetail,
@@ -169,6 +171,16 @@ import {
   isRemoteWriteAllowed,
   skipBlockedRemoteWrite,
 } from "./sync/remoteWritePolicy";
+import {
+  readCardioCompanionMode,
+  writeCardioCompanionMode,
+} from "./companion/cardioCompanionMode";
+import { getCardioCompanionSyncDomains } from "./companion/cardioCompanionSync";
+import {
+  getCardioCompanionSyncHealth,
+  readCardioCompanionLastSyncAt,
+  writeCardioCompanionLastSyncAt,
+} from "./companion/cardioCompanionSyncState";
 
 // STORAGE VERSION
 const STORAGE_VERSION = 13;
@@ -5444,6 +5456,12 @@ export default function App() {
   const [widgetBodyWeightRequest, setWidgetBodyWeightRequest] = useState(0);
 
   const [showSettings, setShowSettings] = useState(false);
+  const [cardioCompanionMode, setCardioCompanionMode] = useState(
+    readCardioCompanionMode
+  );
+  const [cardioCompanionLastSyncAt, setCardioCompanionLastSyncAt] = useState(
+    () => readCardioCompanionLastSyncAt(initialWorkoutData.ownerUserId)
+  );
   const [targetAttributesSettingsExpanded, setTargetAttributesSettingsExpanded] =
     useState(false);
   const [plateInventory, setPlateInventory] = useState(readPlateInventory);
@@ -5835,6 +5853,10 @@ export default function App() {
   }, [authSession?.user?.id, isIraSettingsUser, showSettings]);
 
   useEffect(() => {
+    if (cardioCompanionMode) {
+      return undefined;
+    }
+
     const userId = authSession?.user?.id || null;
     const storageKey = getNutritionLogStorageKey(userId);
     const scopedLocalEntries = readLocalArray(storageKey);
@@ -5933,10 +5955,10 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [authSession, appAccessAllowed]);
+  }, [appAccessAllowed, authSession, cardioCompanionMode]);
 
   useEffect(() => {
-    if (showNutrition) {
+    if (showNutrition || cardioCompanionMode) {
       return undefined;
     }
 
@@ -5978,22 +6000,29 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [authSession?.user?.id, showNutrition]);
+  }, [authSession?.user?.id, cardioCompanionMode, showNutrition]);
 
   useEffect(() => {
-    if (!showSettings || !authSession?.user?.id) return;
+    if (cardioCompanionMode || !showSettings || !authSession?.user?.id) return;
 
     getNutritionPersistenceStatus(authSession.user.id)
       .then((status) => setNutritionSettingsPending(status.pending))
       .catch((error) =>
         console.error("Failed to load nutrition sync status:", error)
       );
-  }, [authSession?.user?.id, showSettings]);
+  }, [authSession?.user?.id, cardioCompanionMode, showSettings]);
 
   useEffect(() => {
     const userId = authSession?.user?.id;
 
-    if (!userId || !appAccessAllowed || approvalFromCache) return undefined;
+    if (
+      cardioCompanionMode ||
+      !userId ||
+      !appAccessAllowed ||
+      approvalFromCache
+    ) {
+      return undefined;
+    }
 
     async function flushAgedPendingChanges() {
       if (typeof navigator !== "undefined" && !navigator.onLine) return;
@@ -6038,12 +6067,19 @@ export default function App() {
       window.clearInterval(intervalId);
       window.removeEventListener("online", handleOnline);
     };
-  }, [appAccessAllowed, approvalFromCache, authSession]);
+  }, [appAccessAllowed, approvalFromCache, authSession, cardioCompanionMode]);
 
   useEffect(() => {
     const userId = authSession?.user?.id;
 
-    if (!userId || !appAccessAllowed || approvalFromCache) return undefined;
+    if (
+      cardioCompanionMode ||
+      !userId ||
+      !appAccessAllowed ||
+      approvalFromCache
+    ) {
+      return undefined;
+    }
 
     let cancelled = false;
     let debounceTimeoutId = null;
@@ -6159,7 +6195,12 @@ export default function App() {
       window.removeEventListener("online", handleOnline);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [appAccessAllowed, approvalFromCache, authSession?.user?.id]);
+  }, [
+    appAccessAllowed,
+    approvalFromCache,
+    authSession?.user?.id,
+    cardioCompanionMode,
+  ]);
 
   async function runSettingsNutritionSync({ pull = false } = {}) {
     const userId = authSession?.user?.id;
@@ -6784,6 +6825,7 @@ export default function App() {
     setExerciseMetadata({});
     setSelectedSessionId(null);
     setLocalOwnerUserId(userId);
+    setCardioCompanionLastSyncAt(readCardioCompanionLastSyncAt(userId));
     setSelectedTemplateId(null);
     setSelectedTemplatePlanWeek(null);
     setSelectedHistory(null);
@@ -6919,9 +6961,21 @@ export default function App() {
   }
 
   function markNormalizedSyncDirty(domains = NORMALIZED_SYNC_DOMAINS) {
+    // The companion is intentionally unable to queue changes for the normal
+    // sync domains. Its future write path will have its own cardio-only outbox;
+    // until then this prevents companion use from ever scheduling a strength,
+    // plans, settings, exercise, nutrition, or plate upload.
+    const permittedDomains = cardioCompanionMode
+      ? getCardioCompanionSyncDomains(domains)
+      : domains;
+
+    if (permittedDomains.length === 0) {
+      return;
+    }
+
     const nextDomains = new Set(normalizedSyncDirtyDomainsRef.current);
 
-    domains.forEach((domain) => {
+    permittedDomains.forEach((domain) => {
       if (NORMALIZED_SYNC_DOMAINS.includes(domain)) {
         nextDomains.add(domain);
       }
@@ -6944,7 +6998,15 @@ export default function App() {
   }
 
   function requestSyncCheckpoint(domains, reason = "checkpoint") {
-    markNormalizedSyncDirty(domains);
+    const permittedDomains = cardioCompanionMode
+      ? getCardioCompanionSyncDomains(domains)
+      : domains;
+
+    if (permittedDomains.length === 0) {
+      return;
+    }
+
+    markNormalizedSyncDirty(permittedDomains);
 
     if (!isAutomaticSyncAvailable()) {
       return;
@@ -7429,12 +7491,58 @@ export default function App() {
       );
   }
 
+  async function performCardioCompanionSync(reason, session) {
+    const data = currentWorkoutDataRef.current || getCurrentWorkoutData();
+    const syncStartRevision = localDataRevisionRef.current;
+
+    setSyncStatus(
+      reason === "manual"
+        ? "Refreshing cardio templates and history from the cloud..."
+        : "Refreshing Cardio Companion from the cloud..."
+    );
+
+    // This is deliberately a pull-only route. It does not call
+    // uploadCardioWorkouts (which is the full-app collection sync and can
+    // soft-delete remote rows), and it does not touch any non-cardio domain.
+    const cardioData = await downloadCardioWorkouts(
+      data.cardioWorkoutTemplates,
+      data.cardioWorkoutHistory,
+      session
+    );
+
+    if (localDataRevisionRef.current !== syncStartRevision) {
+      automaticSyncQueuedRef.current = true;
+      setSyncStatus(
+        "Cardio refresh finished, but local data changed while it was running. The cloud result was not applied."
+      );
+      return;
+    }
+
+    automaticSyncSuppressUntilRef.current =
+      getCurrentTimeMs() + AUTO_SYNC_SUPPRESS_MS;
+    setCardioWorkoutTemplates(cardioData.templates);
+    setCardioWorkoutHistory(cardioData.history);
+    automaticSyncHydratedUserRef.current = session.user.id;
+    const syncedAt = new Date().toISOString();
+    writeCardioCompanionLastSyncAt(session.user.id, syncedAt);
+    setCardioCompanionLastSyncAt(syncedAt);
+    setSyncStatus(
+      `Cardio Companion is up to date: ${cardioData.templates.length} template${
+        cardioData.templates.length === 1 ? "" : "s"
+      } and ${cardioData.history.length} completed workout${
+        cardioData.history.length === 1 ? "" : "s"
+      } refreshed. No cloud data was uploaded from this device.`
+    );
+  }
+
   async function runAutomaticNormalizedSync(reason = "auto", options = {}) {
     const session = authSessionRef.current || authSession;
     const unavailableReason = getAutomaticSyncUnavailableReason(session);
 
     if (unavailableReason) {
-      if (reason === "manual") {
+      if (cardioCompanionMode) {
+        setSyncStatus(`Cardio refresh unavailable: ${unavailableReason}`);
+      } else if (reason === "manual") {
         setSyncStatus(`Sync unavailable: ${unavailableReason}`);
       }
       return;
@@ -7472,7 +7580,9 @@ export default function App() {
 
     try {
       await withTimeout(
-        performNormalizedSync(reason, session, options),
+        cardioCompanionMode
+          ? performCardioCompanionSync(reason, session)
+          : performNormalizedSync(reason, session, options),
         NORMALIZED_SYNC_TIMEOUT_MS,
         "Sync timed out. Check your connection and try Sync Now again."
       );
@@ -7536,12 +7646,13 @@ export default function App() {
     appAccessAllowed,
     approvalFromCache,
     authSession,
+    cardioCompanionMode,
     indexedDbReady,
     localOwnerUserId,
   ]);
 
   useEffect(() => {
-    if (!indexedDbReady) {
+    if (!indexedDbReady || cardioCompanionMode) {
       return;
     }
 
@@ -7562,10 +7673,10 @@ export default function App() {
     }
 
     markNormalizedSyncDirty(["exercisePreferences"]);
-  }, [exerciseLibrary, exerciseMetadata, indexedDbReady]);
+  }, [cardioCompanionMode, exerciseLibrary, exerciseMetadata, indexedDbReady]);
 
   useEffect(() => {
-    if (!indexedDbReady) {
+    if (!indexedDbReady || cardioCompanionMode) {
       return;
     }
 
@@ -7586,10 +7697,10 @@ export default function App() {
     }
 
     markNormalizedSyncDirty(["workouts"]);
-  }, [templates, indexedDbReady]);
+  }, [cardioCompanionMode, templates, indexedDbReady]);
 
   useEffect(() => {
-    if (!indexedDbReady) {
+    if (!indexedDbReady || cardioCompanionMode) {
       return;
     }
 
@@ -7610,10 +7721,10 @@ export default function App() {
     }
 
     markNormalizedSyncDirty(["history"]);
-  }, [history, indexedDbReady]);
+  }, [cardioCompanionMode, history, indexedDbReady]);
 
   useEffect(() => {
-    if (!indexedDbReady) {
+    if (!indexedDbReady || cardioCompanionMode) {
       return;
     }
 
@@ -7634,14 +7745,14 @@ export default function App() {
     }
 
     markNormalizedSyncDirty(["plans"]);
-  }, [plans, indexedDbReady]);
+  }, [cardioCompanionMode, plans, indexedDbReady]);
 
   useEffect(() => {
     const previousHistoryLength = previousHistoryLengthRef.current;
 
     previousHistoryLengthRef.current = history.length;
 
-    if (!authSession?.user?.id || !indexedDbReady) {
+    if (!authSession?.user?.id || !indexedDbReady || cardioCompanionMode) {
       return;
     }
 
@@ -7664,7 +7775,7 @@ export default function App() {
     }
     // Latest sync state is read from refs inside runAutomaticNormalizedSync.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [history.length, authSession, indexedDbReady]);
+  }, [cardioCompanionMode, history.length, authSession, indexedDbReady]);
 
   async function checkNormalizedCloudData() {
     setSyncLoading(true);
@@ -10859,7 +10970,11 @@ export default function App() {
   }
 
   function goExercises() {
-    if (templatePreviewEditActive || cardioWorkoutEditorOpen) {
+    if (
+      cardioCompanionMode ||
+      templatePreviewEditActive ||
+      cardioWorkoutEditorOpen
+    ) {
       return;
     }
 
@@ -10878,7 +10993,11 @@ export default function App() {
   }
 
   function goPlans() {
-    if (templatePreviewEditActive || cardioWorkoutEditorOpen) {
+    if (
+      cardioCompanionMode ||
+      templatePreviewEditActive ||
+      cardioWorkoutEditorOpen
+    ) {
       return;
     }
 
@@ -10918,7 +11037,11 @@ export default function App() {
   }
 
   function goNutrition() {
-    if (templatePreviewEditActive || cardioWorkoutEditorOpen) {
+    if (
+      cardioCompanionMode ||
+      templatePreviewEditActive ||
+      cardioWorkoutEditorOpen
+    ) {
       return;
     }
 
@@ -10949,6 +11072,32 @@ export default function App() {
     setPlanEditorOpen(false);
     setShowNutrition(false);
     setShowSettings(true);
+    setSelectedHistory(null);
+    setSelectedHistoryList(null);
+    setSelectedTemplateId(null);
+    setSelectedTemplatePlanWeek(null);
+  }
+
+  function setCardioCompanionModeEnabled(enabled) {
+    if (
+      enabled &&
+      !window.confirm(
+        "Enable Cardio Companion mode on this device? It hides the full app navigation and uses a separate read-only cardio refresh that never writes cloud data. You can turn it off instantly from Settings."
+      )
+    ) {
+      return;
+    }
+
+    writeCardioCompanionMode(enabled);
+    setCardioCompanionMode(enabled);
+    // Changing modes deliberately starts a fresh sync decision. In Companion
+    // mode that decision is the isolated cardio-only pull below; in the full
+    // app it is the established normalized sync.
+    automaticSyncHydratedUserRef.current = null;
+    clearCardioWorkoutNavigation();
+    setShowExercises(false);
+    setShowPlans(false);
+    setShowNutrition(false);
     setSelectedHistory(null);
     setSelectedHistoryList(null);
     setSelectedTemplateId(null);
@@ -10995,7 +11144,7 @@ export default function App() {
   }
 
   function renderBottomNav(activeView) {
-    const navItems = [
+    const fullNavItems = [
       {
         icon: Home,
         key: "home",
@@ -11027,6 +11176,9 @@ export default function App() {
         onClick: goSettings,
       },
     ];
+    const navItems = cardioCompanionMode
+      ? fullNavItems.filter((item) => ["home", "settings"].includes(item.key))
+      : fullNavItems;
 
     const navigation = (
       <nav
@@ -12308,6 +12460,17 @@ export default function App() {
   }
 
   function renderSettings() {
+    if (cardioCompanionMode) {
+      return (
+        <CardioCompanionSettings
+          onRefreshCardio={() => runAutomaticNormalizedSync("manual")}
+          onUseFullApp={() => setCardioCompanionModeEnabled(false)}
+          refreshing={syncLoading}
+          syncStatus={syncStatus}
+        />
+      );
+    }
+
     const exerciseHistoryExportOptions = buildExerciseHistoryExportOptions(
       history,
       exerciseLibrary
@@ -12482,6 +12645,61 @@ export default function App() {
               )}
             </>
           )}
+        </AppSectionCard>
+
+        <AppSectionCard className="settings-view__section" tone="accent">
+          <AppSectionHeading
+            eyebrow="This device"
+            subtitle="A local, reversible navigation mode for a dedicated cardio phone. It does not change the account or the experience on your other devices."
+            title="Cardio Companion"
+          />
+          <div
+            style={{
+              alignItems: "center",
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "10px",
+              justifyContent: "space-between",
+            }}
+          >
+            <div
+              style={{
+                color: "var(--text-muted)",
+                fontSize: "13px",
+                lineHeight: 1.4,
+                maxWidth: "460px",
+              }}
+            >
+              {cardioCompanionMode
+                ? "Enabled on this device. Only cardio navigation is shown; turn it off here to restore the full app."
+                : "Off. The full app remains unchanged."}
+            </div>
+            <button
+              className={
+                cardioCompanionMode
+                  ? "app-secondary-action"
+                  : "app-primary-action"
+              }
+              onClick={() => setCardioCompanionModeEnabled(!cardioCompanionMode)}
+              type="button"
+            >
+              {cardioCompanionMode ? "Use full app" : "Enable companion mode"}
+            </button>
+          </div>
+          <p
+            style={{
+              color: "var(--text-muted)",
+              fontSize: "12px",
+              lineHeight: 1.45,
+              margin: "12px 0 0",
+            }}
+          >
+            Companion preview uses a separate, pull-only cardio refresh. It does
+            not upload, edit, or delete data, and it never syncs strength,
+            plans, settings, exercise, nutrition, or plate data from this device.
+            Dedicated write and conflict protection will be added before this
+            becomes a second writing device.
+          </p>
         </AppSectionCard>
 
         <AppSectionCard className="settings-view__section settings-view__target-attributes">
@@ -14411,6 +14629,9 @@ export default function App() {
           onCancel={() => {
             setCardioWorkoutEditorOpen(false);
             setEditingCardioWorkoutTemplateId(null);
+            if (cardioCompanionMode) {
+              setShowPlans(false);
+            }
           }}
           onSave={(draft) => {
             const { prescription: prescriptionValues, ...template } = draft;
@@ -14441,6 +14662,9 @@ export default function App() {
             });
             setCardioWorkoutEditorOpen(false);
             setEditingCardioWorkoutTemplateId(null);
+            if (cardioCompanionMode) {
+              setShowPlans(false);
+            }
             requestSyncCheckpoint(["cardio"], "cardio workout save");
           }}
           template={editingCardioWorkout}
@@ -14827,17 +15051,21 @@ export default function App() {
             setSelectedCardioWorkoutLog(null);
             setSelectedCardioWorkoutHistoryTemplateId(null);
           }}
-          onDeleteLog={(log) => {
-            if (!window.confirm("Delete this completed cardio workout?")) {
-              return;
-            }
+          onDeleteLog={
+            cardioCompanionMode
+              ? undefined
+              : (log) => {
+                  if (!window.confirm("Delete this completed cardio workout?")) {
+                    return;
+                  }
 
-            setCardioWorkoutHistory((currentHistory) =>
-              currentHistory.filter((item) => String(item.id) !== String(log.id))
-            );
-            setSelectedCardioWorkoutLog(null);
-            requestSyncCheckpoint(["cardio"], "cardio workout log delete");
-          }}
+                  setCardioWorkoutHistory((currentHistory) =>
+                    currentHistory.filter((item) => String(item.id) !== String(log.id))
+                  );
+                  setSelectedCardioWorkoutLog(null);
+                  requestSyncCheckpoint(["cardio"], "cardio workout log delete");
+                }
+          }
           onOpenLog={setSelectedCardioWorkoutLog}
           template={selectedCardioWorkoutHistoryTemplate}
         />
@@ -15000,6 +15228,12 @@ export default function App() {
     signedIn: Boolean(authSession?.user?.id),
     syncStatus,
   });
+  const cardioCompanionSyncHealth = getCardioCompanionSyncHealth({
+    lastSyncedAt: cardioCompanionLastSyncAt,
+    refreshing: syncLoading,
+    signedIn: Boolean(authSession?.user?.id),
+    syncStatus,
+  });
   const latestWorkoutSyncMessage =
     latestCompletedWorkout && historySyncPending
       ? homeCloudBackupHealth.state === "attention"
@@ -15009,6 +15243,22 @@ export default function App() {
           ? "Saved on this device · awaiting cloud backup"
           : "Saved on this device · will sync when available"
       : null;
+
+  if (cardioCompanionMode) {
+    return renderAppShell(
+      <CardioCompanionHome
+        companionSyncHealth={cardioCompanionSyncHealth}
+        history={cardioWorkoutHistory}
+        lastCardioCompanionSyncAt={cardioCompanionLastSyncAt}
+        onOpenHistory={setSelectedCardioWorkoutHistoryTemplateId}
+        onRefreshCardio={() => runAutomaticNormalizedSync("manual")}
+        refreshing={syncLoading}
+        syncStatus={syncStatus}
+        templates={cardioWorkoutTemplates}
+      />,
+      "home"
+    );
+  }
 
   return renderAppShell(
     <>

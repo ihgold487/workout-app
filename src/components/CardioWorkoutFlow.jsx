@@ -4067,6 +4067,7 @@ export function CompletedCardioWorkoutSheet({
     <div
       aria-label="Completed cardio workout details"
       aria-modal="true"
+      className="completed-cardio-workout-sheet__backdrop"
       onClick={onClose}
       role="dialog"
       style={{
@@ -4080,6 +4081,7 @@ export function CompletedCardioWorkoutSheet({
       }}
     >
       <div
+        className="completed-cardio-workout-sheet"
         onClick={(event) => event.stopPropagation()}
         style={{
           background: "var(--surface-raised)",
@@ -4096,14 +4098,16 @@ export function CompletedCardioWorkoutSheet({
         }}
       >
         <div
+          className="completed-cardio-workout-sheet__header"
           style={{
             alignItems: "center",
             display: "flex",
             justifyContent: "space-between",
           }}
         >
-          <div style={{ minWidth: 0 }}>
+          <div className="completed-cardio-workout-sheet__header-copy" style={{ minWidth: 0 }}>
             <h2
+              className="completed-cardio-workout-sheet__title"
               style={{
                 alignItems: "center",
                 display: "flex",
@@ -4130,6 +4134,7 @@ export function CompletedCardioWorkoutSheet({
               </span>
             </h2>
             <div
+              className="completed-cardio-workout-sheet__subtitle"
               style={{
                 color: "var(--text-muted)",
                 fontSize: "12px",
@@ -4143,15 +4148,19 @@ export function CompletedCardioWorkoutSheet({
               {workout.format ? ` · ${getCardioWorkoutFormatLabel(workout.format)}` : ""}
             </div>
           </div>
-          <div style={{ alignItems: "center", display: "flex", gap: "8px" }}>
+          <div
+            className="completed-cardio-workout-sheet__actions"
+            style={{ alignItems: "center", display: "flex", gap: "8px" }}
+          >
             <button
-              className="app-secondary-action"
+              className="app-secondary-action completed-cardio-workout-sheet__export"
               disabled={isExporting}
               onClick={exportWorkout}
               style={{ minHeight: "36px", padding: "6px 10px" }}
               type="button"
             >
-              <Download size={15} /> {isExporting ? "Exporting…" : "Export JSON"}
+              <Download size={15} />
+              <span>{isExporting ? "Exporting…" : "Export JSON"}</span>
             </button>
             <button
               aria-label="Close completed cardio workout details"
@@ -4172,12 +4181,17 @@ export function CompletedCardioWorkoutSheet({
         </div>
 
         {exportStatus && (
-          <div aria-live="polite" style={{ color: "var(--text-muted)", fontSize: "13px" }}>
+          <div
+            aria-live="polite"
+            className="completed-cardio-workout-sheet__export-status"
+            style={{ color: "var(--text-muted)", fontSize: "13px" }}
+          >
             {exportStatus}
           </div>
         )}
 
         <div
+          className="completed-cardio-workout-sheet__prescription"
           style={{
             background: "var(--surface-muted)",
             border: "1px solid var(--border)",
@@ -4194,7 +4208,7 @@ export function CompletedCardioWorkoutSheet({
         </div>
 
         <div
-          className="cardio-preview"
+          className="cardio-preview completed-cardio-workout-sheet__timeline"
           style={{
             background: "var(--surface-muted)",
             border: "1px solid var(--border)",
@@ -4211,10 +4225,11 @@ export function CompletedCardioWorkoutSheet({
           />
         </div>
 
-        <div>
+        <div className="completed-cardio-workout-sheet__details">
           <strong>Completed details</strong>
           {resultDetails.length > 0 ? (
             <div
+              className="completed-cardio-workout-sheet__metrics"
               style={{
                 display: "grid",
                 gap: "8px",
@@ -4224,6 +4239,7 @@ export function CompletedCardioWorkoutSheet({
             >
               {resultDetails.map(([label, value]) => (
                 <div
+                  className="completed-cardio-workout-sheet__metric"
                   key={label}
                   style={{
                     background: "var(--surface-muted)",
@@ -4259,7 +4275,7 @@ export function CompletedCardioWorkoutSheet({
         )}
 
         {coolDownHeartRateSummary && (
-          <div>
+          <div className="completed-cardio-workout-sheet__cooldown">
             <strong>Cool down heart rate</strong>
             <div
               style={{
@@ -4281,7 +4297,7 @@ export function CompletedCardioWorkoutSheet({
         )}
 
         {workout.notes && (
-          <div>
+          <div className="completed-cardio-workout-sheet__notes">
             <strong>Notes</strong>
             <div style={{ color: "var(--text-muted)", marginTop: "5px", whiteSpace: "pre-wrap" }}>
               {workout.notes}
@@ -4388,17 +4404,19 @@ export function CardioWorkoutHistory({
                 </div>
                 {log.notes ? <div style={{ color: "var(--text-muted)", fontSize: "14px" }}>{log.notes}</div> : null}
               </button>
-              <div>
-                <button
-                  aria-label="Delete completed cardio workout"
-                  onClick={() => onDeleteLog?.(log)}
-                  style={{ color: "var(--danger-text)", minHeight: "40px", minWidth: "40px", padding: "5px" }}
-                  title="Delete completed workout"
-                  type="button"
-                >
-                  <Trash2 size={16} />
-                </button>
-              </div>
+              {onDeleteLog && (
+                <div>
+                  <button
+                    aria-label="Delete completed cardio workout"
+                    onClick={() => onDeleteLog(log)}
+                    style={{ color: "var(--danger-text)", minHeight: "40px", minWidth: "40px", padding: "5px" }}
+                    title="Delete completed workout"
+                    type="button"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              )}
             </div>
           );
         })

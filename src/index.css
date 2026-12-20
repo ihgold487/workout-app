@@ -358,6 +358,178 @@ h2 {
   align-items: stretch;
 }
 
+.cardio-companion-home,
+.cardio-companion-settings {
+  box-sizing: border-box;
+  display: grid;
+  gap: 12px;
+  margin: 0 auto;
+  max-width: 560px;
+  padding: 16px 14px 24px;
+  width: 100%;
+}
+
+.cardio-companion-home__status,
+.cardio-companion-home__library {
+  margin: 0;
+}
+
+.cardio-companion-home__status .app-section-heading,
+.cardio-companion-home__library .app-section-heading,
+.cardio-companion-settings .app-section-heading {
+  margin-bottom: 10px;
+}
+
+.cardio-companion-settings__status {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.cardio-companion-sync-indicator {
+  align-items: center;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-sizing: border-box;
+  color: var(--text);
+  display: grid;
+  gap: 9px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  min-height: 54px;
+  padding: 9px 10px;
+  text-align: left;
+  width: 100%;
+}
+
+button.cardio-companion-sync-indicator {
+  cursor: pointer;
+}
+
+button.cardio-companion-sync-indicator:active:not(:disabled) {
+  filter: brightness(0.98);
+}
+
+button.cardio-companion-sync-indicator:disabled {
+  cursor: default;
+}
+
+.cardio-companion-sync-indicator__icon {
+  align-items: center;
+  border-radius: 999px;
+  display: inline-flex;
+  height: 30px;
+  justify-content: center;
+  width: 30px;
+}
+
+.cardio-companion-sync-indicator__copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cardio-companion-sync-indicator__copy strong {
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.cardio-companion-sync-indicator__copy span {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.cardio-companion-sync-indicator--synced {
+  background: var(--success-bg);
+  border-color: color-mix(in srgb, var(--success-text) 28%, var(--border));
+}
+
+.cardio-companion-sync-indicator--synced .cardio-companion-sync-indicator__icon {
+  background: color-mix(in srgb, var(--success-text) 13%, transparent);
+  color: var(--success-text);
+}
+
+.cardio-companion-sync-indicator--checking {
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface-raised));
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+}
+
+.cardio-companion-sync-indicator--checking .cardio-companion-sync-indicator__icon,
+.cardio-companion-sync-indicator--needs-refresh .cardio-companion-sync-indicator__icon {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--accent);
+}
+
+.cardio-companion-sync-indicator--attention,
+.cardio-companion-sync-indicator--local {
+  background: #fff8e1;
+  border-color: #ffe082;
+}
+
+.cardio-companion-sync-indicator--attention .cardio-companion-sync-indicator__icon,
+.cardio-companion-sync-indicator--local .cardio-companion-sync-indicator__icon {
+  background: #ffecb3;
+  color: #7a4f01;
+}
+
+.cardio-companion-home__template-list {
+  display: grid;
+  gap: 8px;
+}
+
+.cardio-companion-home__template {
+  align-items: center;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 72px;
+  padding: 10px 12px;
+  text-align: left;
+  width: 100%;
+}
+
+.cardio-companion-home__template:active {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-muted));
+}
+
+.cardio-companion-home__template-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cardio-companion-home__template-meta,
+.cardio-companion-home__footer {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.cardio-companion-home__history-link {
+  align-items: center;
+  color: var(--accent);
+  display: inline-flex;
+  flex-direction: column;
+  font-size: 11px;
+  gap: 2px;
+  justify-content: center;
+}
+
+.cardio-companion-home__footer {
+  padding: 0 2px;
+  text-align: center;
+}
+
+.cardio-companion-settings .app-secondary-action {
+  margin-top: 2px;
+  width: 100%;
+}
+
 @media (max-width: 520px) {
   .settings-view {
     gap: 12px;
@@ -371,6 +543,124 @@ h2 {
 
   .settings-view__action-row .app-secondary-action {
     width: 100%;
+  }
+
+  .cardio-companion-home,
+  .cardio-companion-settings {
+    gap: 10px;
+    padding: 12px 10px 20px;
+  }
+
+  .cardio-companion-home .app-section-card,
+  .cardio-companion-settings .app-section-card {
+    border-radius: 14px;
+    padding: 12px;
+  }
+
+  .cardio-companion-home .app-page-header__subtitle,
+  .cardio-companion-settings .app-page-header__subtitle {
+    display: none;
+  }
+}
+
+/* The first-generation iPhone SE has a short 568pt portrait viewport. Keep
+   the regular sheet unchanged on taller phones (including the iPhone 13),
+   but make dense completed-cardio details practical on this compact display.
+   Height is used deliberately: WKWebView can report a wider layout viewport
+   than the SE's 320pt visible screen. */
+@media (max-height: 700px) and (orientation: portrait) {
+  .completed-cardio-workout-sheet {
+    gap: 12px !important;
+    max-height: 88svh !important;
+    padding: 12px 12px calc(12px + env(safe-area-inset-bottom)) !important;
+  }
+
+  .completed-cardio-workout-sheet__header {
+    align-items: flex-start !important;
+    display: grid !important;
+    gap: 6px;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .completed-cardio-workout-sheet__header-copy {
+    min-width: 0;
+    padding-top: 2px;
+  }
+
+  .completed-cardio-workout-sheet__title {
+    font-size: 16px !important;
+    gap: 6px !important;
+  }
+
+  .completed-cardio-workout-sheet__title img {
+    height: 22px !important;
+    width: 22px !important;
+  }
+
+  .completed-cardio-workout-sheet__title > span {
+    min-width: 0;
+  }
+
+  .completed-cardio-workout-sheet__subtitle {
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    display: -webkit-box;
+    font-size: 11px !important;
+    line-height: 1.3;
+    overflow: hidden;
+  }
+
+  .completed-cardio-workout-sheet__actions {
+    flex: 0 0 auto;
+    gap: 5px !important;
+  }
+
+  .completed-cardio-workout-sheet__export {
+    align-items: center;
+    display: inline-flex;
+    justify-content: center;
+    min-width: 36px;
+    padding: 6px !important;
+  }
+
+  .completed-cardio-workout-sheet__export span {
+    display: none;
+  }
+
+  .completed-cardio-workout-sheet__prescription,
+  .completed-cardio-workout-sheet__timeline {
+    font-size: 12px !important;
+    padding: 9px !important;
+  }
+
+  .completed-cardio-workout-sheet__timeline {
+    gap: 8px !important;
+  }
+
+  .completed-cardio-workout-sheet__metrics {
+    gap: 6px !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .completed-cardio-workout-sheet__metric {
+    align-items: baseline;
+    gap: 6px !important;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 8px 9px !important;
+  }
+
+  .completed-cardio-workout-sheet__metric strong {
+    font-size: 14px;
+    text-align: right;
+  }
+
+  .completed-cardio-workout-sheet .cardio-heart-rate-timeline {
+    gap: 6px;
+    padding-top: 10px;
+  }
+
+  .completed-cardio-workout-sheet .cardio-heart-rate-timeline__legend {
+    gap: 4px 8px;
   }
 }
 
