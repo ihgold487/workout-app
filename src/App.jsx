@@ -15092,6 +15092,7 @@ export default function App() {
   if (selectedCardioWorkoutTemplate) {
     return renderAppShell(
       <CardioWorkoutDetail
+        companionMode={cardioCompanionMode}
         history={cardioWorkoutHistory}
         onComplete={async (log) => {
           const cardioUserId = authSessionRef.current?.user?.id || null;
@@ -15164,6 +15165,7 @@ export default function App() {
     return renderAppShell(
       <>
         <CardioWorkoutHistory
+          companionMode={cardioCompanionMode}
           history={cardioWorkoutHistory}
           onBack={() => {
             setSelectedCardioWorkoutLog(null);
@@ -15394,7 +15396,7 @@ export default function App() {
         lastCardioCompanionSyncAt={cardioCompanionLastSyncAt}
         onOpenHistory={setSelectedCardioWorkoutHistoryTemplateId}
         onRefreshCardio={() => runAutomaticNormalizedSync("manual")}
-        onStartWorkout={setSelectedCardioWorkoutTemplateId}
+        onOpenWorkout={setSelectedCardioWorkoutTemplateId}
         pendingLogCount={cardioCompanionPendingLogs}
         refreshing={syncLoading}
         syncStatus={syncStatus}

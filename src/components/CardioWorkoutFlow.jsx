@@ -2254,15 +2254,16 @@ export function CardioWorkoutEditor({
   );
 }
 
-export function CardioWorkoutDetail(props) {
+export function CardioWorkoutDetail({ companionMode = false, ...props }) {
   const [sessionStarted, setSessionStarted] = useState(false);
 
   if (sessionStarted) {
-    return <CardioWorkoutSession {...props} />;
+    return <CardioWorkoutSession companionMode={companionMode} {...props} />;
   }
 
   return (
     <CardioWorkoutTemplateView
+      companionMode={companionMode}
       onEdit={props.onEdit}
       onStart={() => setSessionStarted(true)}
       template={props.template}
@@ -2270,11 +2271,15 @@ export function CardioWorkoutDetail(props) {
   );
 }
 
-function CardioWorkoutTemplateView({ onEdit, onStart, template }) {
+function CardioWorkoutTemplateView({ companionMode, onEdit, onStart, template }) {
   const targetMode = getExerciseTargetMode(template.exercise);
 
   return (
-    <section className="cardio-workout-detail">
+    <section
+      className={`cardio-workout-detail${
+        companionMode ? " cardio-companion-workout" : ""
+      }`}
+    >
       <AppPageHeader
         action={
           onEdit ? (
@@ -2328,6 +2333,7 @@ function CardioWorkoutTemplateView({ onEdit, onStart, template }) {
 }
 
 function CardioWorkoutSession({
+  companionMode,
   onActiveChange,
   onComplete,
   onEnd,
@@ -3113,8 +3119,13 @@ function CardioWorkoutSession({
   };
 
   return (
-    <section className="cardio-workout-detail">
+    <section
+      className={`cardio-workout-detail${
+        companionMode ? " cardio-companion-workout" : ""
+      }`}
+    >
       <header
+        className="cardio-workout-session__header"
         style={{
           background: "var(--surface)",
           borderBottom: "1px solid var(--border)",
@@ -3128,6 +3139,7 @@ function CardioWorkoutSession({
         }}
       >
         <div
+          className="cardio-workout-session__title-row"
           style={{
             alignItems: "center",
             display: "grid",
@@ -3141,6 +3153,7 @@ function CardioWorkoutSession({
           <span />
           <button
             aria-label={`Open workout controls: ${template.name}`}
+            className="cardio-workout-session__name"
             onClick={() => setWorkoutControlsOpen(true)}
             style={{
               alignItems: "center",
@@ -3184,6 +3197,7 @@ function CardioWorkoutSession({
           </button>
           <button
             aria-label={`Open workout controls: ${template.name}`}
+            className="cardio-workout-session__controls-button"
             onClick={() => setWorkoutControlsOpen(true)}
             title="Workout controls"
             type="button"
@@ -3204,6 +3218,7 @@ function CardioWorkoutSession({
           </button>
         </div>
         <div
+          className="cardio-workout-session__subtitle"
           style={{
             color: "var(--text-muted)",
             fontSize: "12px",
@@ -3219,6 +3234,7 @@ function CardioWorkoutSession({
           ].filter(Boolean).join(" · ")}
         </div>
         <div
+            className="cardio-workout-session__timer-row"
             style={{
               alignItems: "center",
               display: "flex",
@@ -3230,6 +3246,7 @@ function CardioWorkoutSession({
           >
             <div
               aria-label="Workout timer controls"
+              className="cardio-workout-session__timer-controls"
               style={{
                 alignItems: "center",
                 background: timerStatus === "paused"
@@ -3333,6 +3350,7 @@ function CardioWorkoutSession({
             {canUseSpotifyPlayback && (
               <div
               aria-label="Spotify playback controls"
+              className="cardio-workout-session__spotify-controls"
               style={{
                 alignItems: "center",
                 background: spotifyControlsOpen
@@ -4312,6 +4330,7 @@ export function CompletedCardioWorkoutSheet({
 }
 
 export function CardioWorkoutHistory({
+  companionMode = false,
   history = [],
   onBack,
   onDeleteLog,
@@ -4325,7 +4344,11 @@ export function CardioWorkoutHistory({
     );
 
   return (
-    <section className="workout-history-view">
+    <section
+      className={`workout-history-view${
+        companionMode ? " cardio-companion-history" : ""
+      }`}
+    >
       <AppPageHeader
         action={
           <button

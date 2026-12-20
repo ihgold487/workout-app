@@ -1,4 +1,4 @@
-import { Activity, History, Play } from "lucide-react";
+import { Activity, History } from "lucide-react";
 import {
   AppPageHeader,
   AppSectionCard,
@@ -21,8 +21,8 @@ export default function CardioCompanionHome({
   history,
   lastCardioCompanionSyncAt,
   onOpenHistory,
+  onOpenWorkout,
   onRefreshCardio,
-  onStartWorkout,
   pendingLogCount,
   refreshing,
   syncStatus,
@@ -61,7 +61,7 @@ export default function CardioCompanionHome({
       <AppSectionCard className="cardio-companion-home__library">
         <AppSectionHeading
           eyebrow="Saved workouts"
-          subtitle="Start a saved workout, or review its completed-workout history."
+          subtitle="Tap a workout to review it or begin."
           title="Cardio library"
         />
         {sortedTemplates.length === 0 ? (
@@ -72,7 +72,12 @@ export default function CardioCompanionHome({
           <div className="cardio-companion-home__template-list">
             {sortedTemplates.map((template) => (
               <div className="cardio-companion-home__template" key={template.id}>
-                <div className="cardio-companion-home__template-copy">
+                <button
+                  aria-label={`Open ${template.name}`}
+                  className="cardio-companion-home__template-copy"
+                  onClick={() => onOpenWorkout(template.id)}
+                  type="button"
+                >
                   <strong>{template.name}</strong>
                   <span className="cardio-companion-home__template-meta">
                     {[template.exercise?.name, getCardioWorkoutFormatLabel(template.format)]
@@ -82,15 +87,8 @@ export default function CardioCompanionHome({
                   <span className="cardio-companion-home__template-meta">
                     {formatLastCompleted(template.lastCompletedAt)}
                   </span>
-                </div>
+                </button>
                 <div className="cardio-companion-home__template-actions">
-                  <button
-                    className="app-primary-action cardio-companion-home__start"
-                    onClick={() => onStartWorkout(template.id)}
-                    type="button"
-                  >
-                    <Play size={16} /> Start
-                  </button>
                   <button
                     aria-label={`View ${template.name} history`}
                     className="cardio-companion-home__history-link"

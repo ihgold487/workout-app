@@ -487,30 +487,28 @@ button.cardio-companion-sync-indicator:disabled {
   display: grid;
   gap: 10px;
   grid-template-columns: minmax(0, 1fr) auto;
-  min-height: 72px;
+  min-height: 64px;
   padding: 10px 12px;
   text-align: left;
   width: 100%;
 }
 
 .cardio-companion-home__template-copy {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
   display: grid;
   gap: 3px;
   min-width: 0;
+  padding: 0;
+  text-align: left;
 }
 
 .cardio-companion-home__template-actions {
   align-items: center;
   display: grid;
-  gap: 6px;
-  grid-template-columns: auto auto;
-}
-
-.cardio-companion-home__start {
-  font-size: 12px;
-  justify-content: center;
-  min-height: 38px;
-  padding: 6px 9px;
+  gap: 0;
 }
 
 .cardio-companion-home__template-meta,
@@ -589,12 +587,236 @@ button.cardio-companion-sync-indicator:disabled {
   }
 }
 
-/* The first-generation iPhone SE has a short 568pt portrait viewport. Keep
-   the regular sheet unchanged on taller phones (including the iPhone 13),
-   but make dense completed-cardio details practical on this compact display.
-   Height is used deliberately: WKWebView can report a wider layout viewport
-   than the SE's 320pt visible screen. */
-@media (max-height: 700px) and (orientation: portrait) {
+/* This marker is passed only by Cardio Companion. It is more reliable than
+   viewport media queries in the iOS 15 WKWebView and cannot affect the full
+   app, whose active workout never receives this class. */
+  .cardio-companion-workout {
+    gap: 10px;
+    min-width: 0;
+    padding: 12px 10px 128px;
+  }
+
+.cardio-companion-workout > * {
+  min-width: 0;
+}
+
+  .cardio-companion-workout > .app-page-header {
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .cardio-companion-workout .app-page-header__icon {
+    border-radius: 10px;
+    flex-basis: 34px;
+    height: 34px;
+    width: 34px;
+  }
+
+  .cardio-companion-workout .app-page-header__title,
+  .cardio-companion-history .app-page-header__title {
+    font-size: 19px;
+    line-height: 1.14;
+  }
+
+  .cardio-companion-workout .app-page-header__subtitle,
+  .cardio-companion-history .app-page-header__subtitle {
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    display: -webkit-box;
+    font-size: 11px;
+    overflow: hidden;
+  }
+
+  .cardio-companion-workout .cardio-workout-detail__summary,
+  .cardio-companion-workout .cardio-preview {
+    padding: 11px !important;
+  }
+
+  .cardio-companion-workout .template-view__start-bar {
+    padding: 8px 10px;
+  }
+
+  .cardio-companion-workout > header {
+    margin: -12px -10px 0 !important;
+    padding: 12px 10px !important;
+  }
+
+  .cardio-companion-workout > .cardio-workout-session__header {
+    padding-block: 8px !important;
+  }
+
+  .cardio-companion-workout .cardio-workout-session__title-row {
+    gap: 3px !important;
+    grid-template-columns: 24px minmax(0, 1fr) 36px !important;
+    margin-inline: -4px !important;
+  }
+
+  .cardio-companion-workout .cardio-workout-session__name {
+    font-size: 16px !important;
+    padding-inline: 3px !important;
+  }
+
+  .cardio-companion-workout .cardio-workout-session__controls-button {
+    height: 36px !important;
+    width: 36px !important;
+  }
+
+  .cardio-companion-workout .cardio-workout-session__controls-button svg {
+    height: 18px;
+    width: 18px;
+  }
+
+  .cardio-companion-workout .cardio-workout-session__subtitle {
+    display: none !important;
+  }
+
+  .cardio-companion-workout .cardio-workout-session__timer-row {
+    flex-wrap: wrap !important;
+    margin-top: 6px !important;
+    max-width: 100%;
+  }
+
+  .cardio-companion-workout .cardio-workout-session__timer-controls,
+  .cardio-companion-workout .cardio-workout-session__spotify-controls {
+    box-sizing: border-box;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .cardio-companion-workout .cardio-workout-session__timer-controls {
+    min-height: 38px !important;
+  }
+
+  .cardio-companion-workout .cardio-workout-session__timer-controls > div,
+  .cardio-companion-workout .cardio-workout-session__timer-controls > button {
+    min-height: 34px !important;
+  }
+
+  .cardio-companion-workout .cardio-workout-session__timer-controls > button {
+    height: 34px !important;
+    width: 34px !important;
+  }
+
+  .cardio-companion-workout .cardio-workout-session__timer-controls > div {
+    font-size: 12px !important;
+    gap: 4px !important;
+    padding-inline: 4px !important;
+  }
+
+  .cardio-companion-workout .cardio-phase-ribbon {
+    gap: 6px;
+    margin-inline: -10px;
+    overflow-x: visible;
+    padding-inline: 10px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .cardio-companion-workout .cardio-phase-ribbon__item {
+    flex: 1 1 56px;
+    min-height: 52px;
+    padding: 4px;
+  }
+
+  .cardio-companion-workout .cardio-phase-ribbon__item--intervals {
+    flex-basis: 82px;
+  }
+
+  .cardio-companion-workout .cardio-phase-ribbon__icon {
+    height: 24px;
+    width: 24px;
+  }
+
+  .cardio-companion-workout .cardio-phase-ribbon__label {
+    font-size: 10px;
+  }
+
+  .cardio-companion-workout .cardio-phase-ribbon__detail {
+    font-size: 9px;
+  }
+
+  .cardio-companion-workout .cardio-workout-timer,
+  .cardio-companion-workout .cardio-next-phase-card {
+    box-sizing: border-box;
+    max-width: 100%;
+    min-width: 0;
+    padding: 9px 10px;
+    width: 100%;
+  }
+
+  .cardio-companion-workout .cardio-workout-timer__countdown-row > strong {
+    font-size: 26px;
+    min-width: 0;
+  }
+
+  .cardio-companion-workout .cardio-workout-timer__phase-details > span {
+    font-size: 14px;
+  }
+
+  .cardio-companion-workout .cardio-workout-timer__activity-value {
+    font-size: 16px;
+  }
+
+  .cardio-companion-workout .cardio-workout-timer .app-secondary-action {
+    min-height: 34px;
+    padding: 5px 8px;
+  }
+
+  .cardio-companion-workout .cardio-next-phase-card {
+    gap: 1px;
+  }
+
+  .cardio-companion-workout .cardio-next-phase-card__eyebrow {
+    font-size: 11px;
+  }
+
+  .cardio-companion-workout .cardio-next-phase-card > strong {
+    font-size: 15px;
+  }
+
+  .cardio-companion-workout .cardio-next-phase-card__prescription {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+.cardio-companion-workout .cardio-heart-rate-window {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  width: 100%;
+}
+
+  .cardio-companion-history {
+    gap: 10px;
+    padding: 12px 10px 22px;
+  }
+
+  .cardio-companion-history .app-page-header {
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .cardio-companion-history .app-page-header__icon {
+    border-radius: 10px;
+    flex-basis: 34px;
+    height: 34px;
+    width: 34px;
+  }
+
+  .cardio-companion-history .workout-history-view__back {
+    min-height: 34px;
+    padding: 5px 7px;
+  }
+
+  .cardio-companion-history .app-section-card {
+    border-radius: 13px;
+    padding: 11px;
+  }
+
+/* The completed-workout sheet is also available from the full app, so keep
+   its compact presentation limited to genuinely narrow or short viewports. */
+@media (max-width: 360px), (max-height: 700px) and (orientation: portrait) {
   .completed-cardio-workout-sheet {
     gap: 12px !important;
     max-height: 88svh !important;
