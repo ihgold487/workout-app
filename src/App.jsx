@@ -14,6 +14,7 @@ import {
   getNativeProvisioningExpiration,
   scheduleNativeProvisioningExpiryReminders,
 } from "./native/provisioningExpiryReminder";
+import { syncNativeCardioCompanionAppIcon } from "./native/cardioCompanionAppIcon";
 import {
   AlertTriangle,
   BarChart3,
@@ -5470,6 +5471,10 @@ export default function App() {
   );
   const [cardioCompanionPendingLogs, setCardioCompanionPendingLogs] =
     useState(0);
+
+  useEffect(() => {
+    void syncNativeCardioCompanionAppIcon(cardioCompanionMode);
+  }, [cardioCompanionMode]);
   const [targetAttributesSettingsExpanded, setTargetAttributesSettingsExpanded] =
     useState(false);
   const [plateInventory, setPlateInventory] = useState(readPlateInventory);

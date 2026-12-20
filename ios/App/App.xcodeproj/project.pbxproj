@@ -27,6 +27,7 @@
 		50A10A7F28B16A3000010001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 50A10A7E28B16A3000010001 /* Assets.xcassets */; };
 		50A10A8128B16A3000010001 /* SpotifyPlaybackPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A10A8028B16A3000010001 /* SpotifyPlaybackPlugin.swift */; };
 		50F1A10228B16A3000010001 /* ProvisioningExpiryPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50F1A10128B16A3000010001 /* ProvisioningExpiryPlugin.swift */; };
+		50F1A20228B16A3000010001 /* CardioCompanionAppIconPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50F1A20128B16A3000010001 /* CardioCompanionAppIconPlugin.swift */; };
 		50A10A8328B16A3000010001 /* SpotifyiOS in Frameworks */ = {isa = PBXBuildFile; productRef = 50A10A8228B16A3000010001 /* SpotifyiOS */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		50C0A00128B16A3000010001 /* coach-whistle.wav in Resources */ = {isa = PBXBuildFile; fileRef = 50C0A00328B16A3000010001 /* coach-whistle.wav */; };
@@ -100,6 +101,7 @@
 		50A10A7E28B16A3000010001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		50A10A8028B16A3000010001 /* SpotifyPlaybackPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotifyPlaybackPlugin.swift; sourceTree = "<group>"; };
 		50F1A10128B16A3000010001 /* ProvisioningExpiryPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProvisioningExpiryPlugin.swift; sourceTree = "<group>"; };
+		50F1A20128B16A3000010001 /* CardioCompanionAppIconPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardioCompanionAppIconPlugin.swift; sourceTree = "<group>"; };
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
 		50C0A00328B16A3000010001 /* coach-whistle.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "coach-whistle.wav"; sourceTree = "<group>"; };
 		B10000000000000000000002 /* WorkoutWatchExperimentApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutWatchExperimentApp.swift; sourceTree = "<group>"; };
@@ -178,6 +180,7 @@
 				50A10A9028B16A3000010001 /* AppleHealthPlugin.swift */,
 				50A10A6228B16A3000010001 /* PickerHapticsPlugin.swift */,
 				50F1A10128B16A3000010001 /* ProvisioningExpiryPlugin.swift */,
+				50F1A20128B16A3000010001 /* CardioCompanionAppIconPlugin.swift */,
 				50A10A8028B16A3000010001 /* SpotifyPlaybackPlugin.swift */,
 				50A10A6428B16A3000010001 /* RestTimerActivityAttributes.swift */,
 				50A10A6728B16A3000010001 /* RestTimerLiveActivityPlugin.swift */,
@@ -422,6 +425,7 @@
 				50A10A9128B16A3000010001 /* AppleHealthPlugin.swift in Sources */,
 				50A10A6328B16A3000010001 /* PickerHapticsPlugin.swift in Sources */,
 				50F1A10228B16A3000010001 /* ProvisioningExpiryPlugin.swift in Sources */,
+				50F1A20228B16A3000010001 /* CardioCompanionAppIconPlugin.swift in Sources */,
 				50A10A8128B16A3000010001 /* SpotifyPlaybackPlugin.swift in Sources */,
 				50A10A6528B16A3000010001 /* RestTimerActivityAttributes.swift in Sources */,
 				50A10A6828B16A3000010001 /* RestTimerLiveActivityPlugin.swift in Sources */,
@@ -595,6 +599,7 @@
 			baseConfigurationReference = FC68EB0AF532CFC21C3344DD /* Pods-App.debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = CardioCompanionIcon;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 3;
@@ -621,6 +626,7 @@
 			baseConfigurationReference = AF51FD2D460BCFE21FA515B2 /* Pods-App.release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = CardioCompanionIcon;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 3;

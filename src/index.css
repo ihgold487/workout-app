@@ -374,6 +374,21 @@ h2 {
   margin: 0;
 }
 
+.cardio-companion-home__icon {
+  display: block;
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
+}
+
+.cardio-companion-home__calendar .app-section-heading {
+  margin-bottom: 10px;
+}
+
+.cardio-companion-home__calendar > div:not(.app-section-heading) {
+  margin-bottom: 0 !important;
+}
+
 .cardio-companion-home__status .app-section-heading,
 .cardio-companion-home__library .app-section-heading,
 .cardio-companion-settings .app-section-heading {

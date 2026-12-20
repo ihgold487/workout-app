@@ -1,4 +1,5 @@
-import { Activity, History } from "lucide-react";
+import { History } from "lucide-react";
+import WorkoutCalendar from "./WorkoutCalendar";
 import {
   AppPageHeader,
   AppSectionCard,
@@ -38,7 +39,14 @@ export default function CardioCompanionHome({
     <div className="cardio-companion-home">
       <AppPageHeader
         action={<AppStatusPill tone="accent">Companion</AppStatusPill>}
-        icon={<Activity size={26} />}
+        icon={
+          <img
+            alt=""
+            aria-hidden="true"
+            className="cardio-companion-home__icon"
+            src="/cardio-companion-icon.png"
+          />
+        }
         subtitle="A focused device for cardio"
         title="Cardio Companion"
       />
@@ -104,6 +112,23 @@ export default function CardioCompanionHome({
           </div>
         )}
       </AppSectionCard>
+
+      <section aria-label="Cardio calendar" className="cardio-companion-home__calendar">
+        <AppSectionHeading
+          eyebrow="Activity"
+          subtitle="Your completed cardio workouts. Tap the calendar to browse by date."
+          title="Calendar"
+        />
+        <WorkoutCalendar
+          bodyWeightEntries={[]}
+          cardioHistory={history}
+          exerciseLibrary={[]}
+          history={[]}
+          nutritionEntries={[]}
+          plans={[]}
+          templates={[]}
+        />
+      </section>
 
       <div className="cardio-companion-home__footer">
         {history.length} completed cardio workout{history.length === 1 ? "" : "s"}

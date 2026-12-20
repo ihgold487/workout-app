@@ -10,6 +10,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(ExternalHeartRatePlugin())
         bridge?.registerPluginInstance(PickerHapticsPlugin())
         bridge?.registerPluginInstance(ProvisioningExpiryPlugin())
+        bridge?.registerPluginInstance(CardioCompanionAppIconPlugin())
         bridge?.registerPluginInstance(SpotifyPlaybackPlugin())
 
         if #available(iOS 16.2, *) {
