@@ -57,7 +57,7 @@ export default function CardioCompanionSyncIndicator({
     health?.state === "attention"
       ? syncStatus || "The last cardio refresh did not complete. Try again."
       : health?.state === "checking"
-        ? "Reading cardio templates and completed cardio workouts. No cloud data is being uploaded."
+        ? "Refreshing cardio data and safely uploading any completed workouts waiting on this iPhone."
         : health?.state === "local"
           ? "Sign in to refresh cardio data from the cloud."
           : formatLastSynced(lastSyncedAt);

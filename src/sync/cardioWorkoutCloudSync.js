@@ -1,7 +1,11 @@
 import { isSupabaseConfigured, supabase } from "./supabaseClient";
-import { skipBlockedRemoteWrite } from "./remoteWritePolicy";
+import {
+  assertRemoteWriteAllowed,
+  skipBlockedRemoteWrite,
+} from "./remoteWritePolicy";
 import { roundCardioDurationSeconds } from "../utils/cardioWorkouts";
 import {
+  applyLatestCardioCompletionToTemplates,
   createCloudCardioResults,
   hydrateCardioCloudResults,
   mergeDownloadedCardioHistory,
@@ -94,8 +98,11 @@ export function logToCloud(log, userId) {
 function segmentToCloud(segment, userId, logId) {
   return {
     cardio_workout_log_id: logId,
-    elapsed_end_seconds: segment.elapsedEndSeconds ?? null,
-    elapsed_start_seconds: segment.elapsedStartSeconds ?? null,
+    // These relational columns are integers. Precise execution timing remains
+    // in the segment's JSON results, so an early stop such as 6.976 seconds
+    // can safely be represented here as its rounded display/search value.
+    elapsed_end_seconds: roundCardioDurationSeconds(segment.elapsedEndSeconds),
+    elapsed_start_seconds: roundCardioDurationSeconds(segment.elapsedStartSeconds),
     label: segment.label || null,
     phase_kind: segment.phaseKind || null,
     position: Number(segment.position) || 0,
@@ -178,7 +185,6 @@ async function softDeleteMissingRows(table, sourceKeys, userId) {
 
 export async function uploadCardioWorkouts(
   templates = [],
-  history = [],
   session
 ) {
   if (skipBlockedRemoteWrite("cardio workout push", true)) return;
@@ -186,7 +192,6 @@ export async function uploadCardioWorkouts(
   assertCloudReady(session);
   const userId = session.user.id;
   const templateRows = templates.map((template) => templateToCloud(template, userId));
-  const logRows = history.map((log) => logToCloud(log, userId));
 
   if (templateRows.length > 0) {
     const { error } = await supabase
@@ -195,26 +200,64 @@ export async function uploadCardioWorkouts(
     if (error) throw error;
   }
 
-  if (logRows.length > 0) {
-    const { data, error } = await supabase
-      .from("cardio_workout_logs")
-      .upsert(logRows, { onConflict: "user_id,source,source_key" })
-      .select("id,source_key");
-    if (error) throw error;
-
-    await uploadCardioLogDetails(history, data, userId);
-  }
-
   await softDeleteMissingRows(
     "cardio_workout_templates",
     templates.map((template) => String(template.id)),
     userId
   );
-  await softDeleteMissingRows(
-    "cardio_workout_logs",
-    history.map((log) => String(log.id)),
-    userId
-  );
+}
+
+// Dedicated Companion devices send completed cardio workouts individually.
+// Unlike the full collection sync above, this never examines or soft-deletes
+// any other cloud row, so independent devices cannot erase one another's logs.
+export async function uploadCardioWorkoutLogsAppendOnly(logs = [], session) {
+  // Do not report an upload as successful when remote writes are disabled:
+  // the Companion outbox must retain the completed workout for a later retry.
+  assertRemoteWriteAllowed("cardio companion log push");
+
+  assertCloudReady(session);
+  const validLogs = logs.filter((log) => log?.id !== null && log?.id !== undefined);
+
+  if (validLogs.length === 0) {
+    return { uploaded: 0 };
+  }
+
+  const userId = session.user.id;
+  const { data, error } = await supabase
+    .from("cardio_workout_logs")
+    .upsert(
+      validLogs.map((log) => logToCloud(log, userId)),
+      { onConflict: "user_id,source,source_key" }
+    )
+    .select("id,source_key");
+
+  if (error) throw error;
+
+  await uploadCardioLogDetails(validLogs, data, userId);
+  return { uploaded: validLogs.length };
+}
+
+export async function softDeleteCardioWorkoutLogsBySourceKey(sourceKey, session) {
+  assertRemoteWriteAllowed("cardio workout log delete");
+  assertCloudReady(session);
+
+  if (sourceKey === null || sourceKey === undefined) {
+    return { deleted: 0 };
+  }
+
+  const { data, error } = await supabase
+    .from("cardio_workout_logs")
+    .update({ deleted_at: new Date().toISOString() })
+    .eq("user_id", session.user.id)
+    .eq("source", LOCAL_APP_SOURCE)
+    .eq("source_key", String(sourceKey))
+    .select("id,source_key");
+
+  if (error) throw error;
+  if (!data?.some((log) => String(log.source_key) === String(sourceKey))) {
+    throw new Error("The completed cardio workout was not found in the cloud.");
+  }
+  return { deleted: 1 };
 }
 
 function cloudTemplateToLocal(template) {
@@ -295,7 +338,7 @@ export async function downloadCardioWorkouts(
   localTemplates = [],
   localHistory = [],
   session,
-  { keepLocalOnly = false } = {}
+  { keepLocalOnly = false, preserveLocalHistory = false } = {}
 ) {
   assertCloudReady(session);
 
@@ -310,14 +353,21 @@ export async function downloadCardioWorkouts(
       .from("cardio_workout_logs")
       .select("*")
       .eq("user_id", session.user.id)
-      .is("deleted_at", null)
       .order("completed_at", { ascending: false }),
   ]);
 
   if (templateResponse.error) throw templateResponse.error;
   if (logResponse.error) throw logResponse.error;
 
-  const logIds = (logResponse.data || []).map((log) => log.id);
+  const allCloudLogRows = logResponse.data || [];
+  const activeCloudLogRows = allCloudLogRows.filter((log) => !log.deleted_at);
+  const deletedLogSourceKeys = allCloudLogRows
+    .filter((log) => log.deleted_at)
+    .map((log) => String(log.source_key));
+  const deletedTemplateSourceKeys = allCloudLogRows
+    .filter((log) => log.deleted_at && log.template_source_key != null)
+    .map((log) => String(log.template_source_key));
+  const logIds = activeCloudLogRows.map((log) => log.id);
   let segmentRows = [];
   let heartRateRows = [];
 
@@ -353,21 +403,30 @@ export async function downloadCardioWorkouts(
     heartRateByLogId.set(sample.cardio_workout_log_id, rows);
   }
 
-  return {
-    history: keepLocalOnly
-      ? localHistory
-      : mergeDownloadedCardioHistory(
-          localHistory,
-          (logResponse.data || []).map((log) =>
-            cloudLogToLocal(
-              log,
-              segmentsByLogId.get(log.id) || [],
-              heartRateByLogId.get(log.id) || []
-            )
+  const history = keepLocalOnly
+    ? localHistory
+    : mergeDownloadedCardioHistory(
+        localHistory,
+        activeCloudLogRows.map((log) =>
+          cloudLogToLocal(
+            log,
+            segmentsByLogId.get(log.id) || [],
+            heartRateByLogId.get(log.id) || []
           )
         ),
-    templates: keepLocalOnly
-      ? localTemplates
-      : (templateResponse.data || []).map(cloudTemplateToLocal),
+        {
+          preserveLocalOnly: preserveLocalHistory,
+          removedLocalIds: deletedLogSourceKeys,
+        }
+      );
+  const templates = keepLocalOnly
+    ? localTemplates
+    : (templateResponse.data || []).map(cloudTemplateToLocal);
+
+  return {
+    history,
+    templates: applyLatestCardioCompletionToTemplates(templates, history, {
+      clearTemplateIds: deletedTemplateSourceKeys,
+    }),
   };
 }

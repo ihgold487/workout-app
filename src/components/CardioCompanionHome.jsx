@@ -1,4 +1,4 @@
-import { Activity, History } from "lucide-react";
+import { Activity, History, Play } from "lucide-react";
 import {
   AppPageHeader,
   AppSectionCard,
@@ -22,6 +22,8 @@ export default function CardioCompanionHome({
   lastCardioCompanionSyncAt,
   onOpenHistory,
   onRefreshCardio,
+  onStartWorkout,
+  pendingLogCount,
   refreshing,
   syncStatus,
   templates,
@@ -35,7 +37,7 @@ export default function CardioCompanionHome({
   return (
     <div className="cardio-companion-home">
       <AppPageHeader
-        action={<AppStatusPill tone="accent">Preview</AppStatusPill>}
+        action={<AppStatusPill tone="accent">Companion</AppStatusPill>}
         icon={<Activity size={26} />}
         subtitle="A focused device for cardio"
         title="Cardio Companion"
@@ -44,8 +46,8 @@ export default function CardioCompanionHome({
       <AppSectionCard className="cardio-companion-home__status" tone="accent">
         <AppSectionHeading
           eyebrow="Companion mode"
-          subtitle="Templates and history are available here. Editing and starting stay disabled until safe multi-device sync is ready."
-          title="Companion preview"
+          subtitle="Completed workouts save on this iPhone first, then upload through the cardio-only sync queue."
+          title="Ready for cardio"
         />
         <CardioCompanionSyncIndicator
           health={companionSyncHealth}
@@ -59,7 +61,7 @@ export default function CardioCompanionHome({
       <AppSectionCard className="cardio-companion-home__library">
         <AppSectionHeading
           eyebrow="Saved workouts"
-          subtitle="Tap a workout to review its completed-workout history."
+          subtitle="Start a saved workout, or review its completed-workout history."
           title="Cardio library"
         />
         {sortedTemplates.length === 0 ? (
@@ -69,14 +71,8 @@ export default function CardioCompanionHome({
         ) : (
           <div className="cardio-companion-home__template-list">
             {sortedTemplates.map((template) => (
-              <button
-                aria-label={`View ${template.name} history`}
-                className="cardio-companion-home__template"
-                key={template.id}
-                onClick={() => onOpenHistory(template.id)}
-                type="button"
-              >
-                <span className="cardio-companion-home__template-copy">
+              <div className="cardio-companion-home__template" key={template.id}>
+                <div className="cardio-companion-home__template-copy">
                   <strong>{template.name}</strong>
                   <span className="cardio-companion-home__template-meta">
                     {[template.exercise?.name, getCardioWorkoutFormatLabel(template.format)]
@@ -86,12 +82,26 @@ export default function CardioCompanionHome({
                   <span className="cardio-companion-home__template-meta">
                     {formatLastCompleted(template.lastCompletedAt)}
                   </span>
-                </span>
-                <span className="cardio-companion-home__history-link">
-                  <History size={16} />
-                  <span>History</span>
-                </span>
-              </button>
+                </div>
+                <div className="cardio-companion-home__template-actions">
+                  <button
+                    className="app-primary-action cardio-companion-home__start"
+                    onClick={() => onStartWorkout(template.id)}
+                    type="button"
+                  >
+                    <Play size={16} /> Start
+                  </button>
+                  <button
+                    aria-label={`View ${template.name} history`}
+                    className="cardio-companion-home__history-link"
+                    onClick={() => onOpenHistory(template.id)}
+                    type="button"
+                  >
+                    <History size={16} />
+                    <span>History</span>
+                  </button>
+                </div>
+              </div>
             ))}
           </div>
         )}
@@ -99,6 +109,11 @@ export default function CardioCompanionHome({
 
       <div className="cardio-companion-home__footer">
         {history.length} completed cardio workout{history.length === 1 ? "" : "s"}
+        {pendingLogCount > 0 && (
+          <>
+            {" · "}{pendingLogCount} waiting to upload
+          </>
+        )}
         {" · "}Use Settings to return to the full app.
       </div>
     </div>

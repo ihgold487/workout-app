@@ -2277,13 +2277,15 @@ function CardioWorkoutTemplateView({ onEdit, onStart, template }) {
     <section className="cardio-workout-detail">
       <AppPageHeader
         action={
-          <button
-            className="app-secondary-action cardio-workout-detail__edit-action"
-            onClick={onEdit}
-            type="button"
-          >
-            <Pencil size={16} /> Edit Workout
-          </button>
+          onEdit ? (
+            <button
+              className="app-secondary-action cardio-workout-detail__edit-action"
+              onClick={onEdit}
+              type="button"
+            >
+              <Pencil size={16} /> Edit Workout
+            </button>
+          ) : null
         }
         subtitle={`${template.exercise.name}${template.exercise.equipment ? ` · ${template.exercise.equipment}` : ""} · ${getCardioWorkoutFormatLabel(template.format)}`}
         title={template.name}
@@ -3085,7 +3087,7 @@ function CardioWorkoutSession({
       }
     }
 
-    onComplete(createCardioWorkoutLog(
+    await onComplete?.(createCardioWorkoutLog(
       template,
       results,
       notes,

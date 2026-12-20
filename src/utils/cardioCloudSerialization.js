@@ -6,10 +6,6 @@ const COMPLETION_ARRAY_FIELDS = [
   "timerRunIntervals",
 ];
 
-function hasOwn(object, key) {
-  return Object.prototype.hasOwnProperty.call(object || {}, key);
-}
-
 function objectOrEmpty(value) {
   return value && typeof value === "object" && !Array.isArray(value)
     ? value
@@ -217,15 +213,86 @@ export function mergeDownloadedCardioLog(cloudLog, localLog) {
   };
 }
 
-export function mergeDownloadedCardioHistory(localHistory = [], cloudHistory = []) {
+export function mergeDownloadedCardioHistory(
+  localHistory = [],
+  cloudHistory = [],
+  { preserveLocalOnly = false, removedLocalIds = [] } = {}
+) {
   const localById = new Map(
     (Array.isArray(localHistory) ? localHistory : []).map((log) => [
       String(log?.id),
       log,
     ])
   );
-
-  return (Array.isArray(cloudHistory) ? cloudHistory : []).map((cloudLog) =>
-    mergeDownloadedCardioLog(cloudLog, localById.get(String(cloudLog?.id)))
+  const cloudIds = new Set(
+    (Array.isArray(cloudHistory) ? cloudHistory : []).map((log) =>
+      String(log?.id)
+    )
   );
+  const removedIds = new Set((Array.isArray(removedLocalIds) ? removedLocalIds : []).map(String));
+  const mergedCloudHistory = (Array.isArray(cloudHistory) ? cloudHistory : []).map(
+    (cloudLog) =>
+      mergeDownloadedCardioLog(cloudLog, localById.get(String(cloudLog?.id)))
+  );
+
+  if (!preserveLocalOnly) {
+    return mergedCloudHistory;
+  }
+
+  // A dedicated Companion never deletes cardio history. Preserve an older
+  // local-only log while its isolated, append-only sync is reconciling with
+  // another device's cloud view.
+  return [
+    ...mergedCloudHistory,
+    ...(Array.isArray(localHistory) ? localHistory : []).filter(
+      (localLog) =>
+        !cloudIds.has(String(localLog?.id)) &&
+        !removedIds.has(String(localLog?.id))
+    ),
+  ].sort(
+    (left, right) =>
+      Date.parse(right?.completedAt || "") - Date.parse(left?.completedAt || "")
+  );
+}
+
+export function applyLatestCardioCompletionToTemplates(
+  templates = [],
+  history = [],
+  { clearTemplateIds = [] } = {}
+) {
+  const latestCompletionByTemplateId = new Map();
+  const clearedTemplateIds = new Set(
+    (Array.isArray(clearTemplateIds) ? clearTemplateIds : []).map(String)
+  );
+
+  (Array.isArray(history) ? history : []).forEach((log) => {
+    if (log?.templateId === null || log?.templateId === undefined) return;
+
+    const completedAt = String(log.completedAt || "");
+    const completedAtMs = Date.parse(completedAt);
+
+    if (!Number.isFinite(completedAtMs)) return;
+
+    const templateId = String(log.templateId);
+    const current = latestCompletionByTemplateId.get(templateId);
+
+    if (!current || completedAtMs > current.timestamp) {
+      latestCompletionByTemplateId.set(templateId, {
+        timestamp: completedAtMs,
+        value: completedAt,
+      });
+    }
+  });
+
+  return (Array.isArray(templates) ? templates : []).map((template) => {
+    const latest = latestCompletionByTemplateId.get(String(template?.id));
+    const templateTimestamp = Date.parse(template?.lastCompletedAt || "");
+
+    return latest &&
+      (!Number.isFinite(templateTimestamp) || latest.timestamp > templateTimestamp)
+      ? { ...template, lastCompletedAt: latest.value }
+      : !latest && clearedTemplateIds.has(String(template?.id))
+        ? { ...template, lastCompletedAt: null }
+      : template;
+  });
 }

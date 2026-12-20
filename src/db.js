@@ -54,3 +54,17 @@ db.version(5).stores({
   templates: "++id,name",
   workoutSessionJournal: "&id,updatedAt",
 });
+
+// Durable, append-only cardio logs created on a dedicated Companion device.
+// This is intentionally separate from the full-app normalized-sync queue.
+db.version(6).stores({
+  appData: "&id,updatedAt",
+  cardioCompanionOutbox: "&id,userId,operation,updatedAt",
+  exerciseLibrary: "++id,name,muscleGroup",
+  nutritionBackups: "&id,userId,createdAt",
+  nutritionOutbox: "&id,userId,operation,updatedAt",
+  nutritionSnapshots: "&id,userId,updatedAt",
+  sessions: "++id,date",
+  templates: "++id,name",
+  workoutSessionJournal: "&id,updatedAt",
+});

@@ -941,6 +941,7 @@ test("keeps only valid optional subjective feedback values", () => {
 test("rounds precise timer durations for integer cloud summary columns", () => {
   assert.equal(roundCardioDurationSeconds(1680.439), 1680);
   assert.equal(roundCardioDurationSeconds(1500.612), 1501);
+  assert.equal(roundCardioDurationSeconds(6.976), 7);
   assert.equal(roundCardioDurationSeconds("not a number"), null);
 });
 

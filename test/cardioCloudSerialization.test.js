@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  applyLatestCardioCompletionToTemplates,
   createCloudCardioResults,
   hydrateCardioCloudResults,
   mergeDownloadedCardioHistory,
@@ -135,6 +136,65 @@ test("a complete cloud execution retains existing cloud conflict behavior", () =
   const [merged] = mergeDownloadedCardioHistory([local], [cloud]);
 
   assert.deepEqual(merged, cloud);
+});
+
+test("Companion history keeps a local-only completed workout while merging cloud logs", () => {
+  const localOnly = {
+    completedAt: "2026-12-19T17:00:00.000Z",
+    id: "local-only",
+    templateId: "treadmill",
+  };
+  const cloudLog = {
+    completedAt: "2026-12-20T17:00:00.000Z",
+    id: "cloud-log",
+    templateId: "treadmill",
+  };
+
+  const merged = mergeDownloadedCardioHistory(
+    [localOnly],
+    [cloudLog],
+    { preserveLocalOnly: true }
+  );
+
+  assert.deepEqual(merged, [cloudLog, localOnly]);
+});
+
+test("Companion history honors an explicit cloud deletion tombstone", () => {
+  const deletedLocalLog = {
+    completedAt: "2026-12-19T17:00:00.000Z",
+    id: "deleted-log",
+    templateId: "treadmill",
+  };
+
+  const merged = mergeDownloadedCardioHistory(
+    [deletedLocalLog],
+    [],
+    { preserveLocalOnly: true, removedLocalIds: ["deleted-log"] }
+  );
+
+  assert.deepEqual(merged, []);
+});
+
+test("template display timestamps use the latest completed cardio log", () => {
+  const [template] = applyLatestCardioCompletionToTemplates(
+    [{ id: "treadmill", lastCompletedAt: "2026-12-18T17:00:00.000Z" }],
+    [
+      { completedAt: "2026-12-19T17:00:00.000Z", templateId: "treadmill" },
+      { completedAt: "2026-12-20T17:00:00.000Z", templateId: "treadmill" },
+    ]
+  );
+
+  assert.equal(template.lastCompletedAt, "2026-12-20T17:00:00.000Z");
+});
+
+test("an explicit deletion clears a template timestamp with no remaining logs", () => {
+  const [template] = applyLatestCardioCompletionToTemplates(
+    [{ id: "treadmill", lastCompletedAt: "2026-12-20T17:00:00.000Z" }],
+    [],
+    { clearTemplateIds: ["treadmill"] }
+  );
+
+  assert.equal(template.lastCompletedAt, null);
 });
 
 test("an equal-length but incomplete cloud timeline cannot replace complete local metadata", () => {

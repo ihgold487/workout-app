@@ -493,14 +493,24 @@ button.cardio-companion-sync-indicator:disabled {
   width: 100%;
 }
 
-.cardio-companion-home__template:active {
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface-muted));
-}
-
 .cardio-companion-home__template-copy {
   display: grid;
   gap: 3px;
   min-width: 0;
+}
+
+.cardio-companion-home__template-actions {
+  align-items: center;
+  display: grid;
+  gap: 6px;
+  grid-template-columns: auto auto;
+}
+
+.cardio-companion-home__start {
+  font-size: 12px;
+  justify-content: center;
+  min-height: 38px;
+  padding: 6px 9px;
 }
 
 .cardio-companion-home__template-meta,
@@ -512,12 +522,16 @@ button.cardio-companion-sync-indicator:disabled {
 
 .cardio-companion-home__history-link {
   align-items: center;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 9px;
   color: var(--accent);
   display: inline-flex;
-  flex-direction: column;
   font-size: 11px;
-  gap: 2px;
+  gap: 4px;
   justify-content: center;
+  min-height: 38px;
+  padding: 6px 8px;
 }
 
 .cardio-companion-home__footer {
@@ -528,6 +542,18 @@ button.cardio-companion-sync-indicator:disabled {
 .cardio-companion-settings .app-secondary-action {
   margin-top: 2px;
   width: 100%;
+}
+
+.cardio-companion-settings__expiration {
+  color: var(--text-muted);
+  display: grid;
+  font-size: 12px;
+  gap: 8px;
+  line-height: 1.4;
+}
+
+.cardio-companion-settings__expiration strong {
+  color: var(--text);
 }
 
 @media (max-width: 520px) {

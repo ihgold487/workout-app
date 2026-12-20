@@ -1,4 +1,4 @@
-import { Activity, RefreshCw, Settings } from "lucide-react";
+import { Activity, BellRing, RefreshCw, Settings } from "lucide-react";
 import {
   AppPageHeader,
   AppSectionCard,
@@ -7,11 +7,25 @@ import {
 } from "./ui/AppSurface";
 
 export default function CardioCompanionSettings({
+  expirationReminderLoading,
+  expirationReminderStatus,
+  expiresAt,
+  onEnableExpirationReminders,
   onRefreshCardio,
   onUseFullApp,
   refreshing,
   syncStatus,
 }) {
+  const expiration = new Date(expiresAt || "");
+  const hasExpiration = Number.isFinite(expiration.getTime());
+  const expirationMessage = {
+    denied: "Notifications are disabled for this app in iOS Settings.",
+    error: "The reminders could not be scheduled. Try again.",
+    expired: "This development build has expired. Rebuild and reinstall it from Xcode.",
+    "permission-required": "Enable notifications to receive advance reminders.",
+    scheduled: "12-hour and 2-hour expiration reminders are scheduled.",
+  }[expirationReminderStatus];
+
   return (
     <div className="cardio-companion-settings">
       <AppPageHeader
@@ -56,6 +70,36 @@ export default function CardioCompanionSettings({
           {refreshing ? "Refreshing…" : "Refresh cardio from cloud"}
         </button>
       </AppSectionCard>
+
+      {hasExpiration && (
+        <AppSectionCard>
+          <AppSectionHeading
+            eyebrow="Development install"
+            subtitle="This Personal Team install needs to be rebuilt from Xcode before it expires."
+            title="Build expiration"
+          />
+          <div className="cardio-companion-settings__expiration">
+            <div>
+              Expires <strong>{expiration.toLocaleString()}</strong>
+            </div>
+            <div role="status">{expirationMessage || "Checking reminders…"}</div>
+            {expirationReminderStatus !== "scheduled" &&
+              expirationReminderStatus !== "expired" && (
+                <button
+                  className="app-secondary-action"
+                  disabled={expirationReminderLoading}
+                  onClick={onEnableExpirationReminders}
+                  type="button"
+                >
+                  <BellRing size={16} />
+                  {expirationReminderLoading
+                    ? "Enabling…"
+                    : "Enable expiration reminders"}
+                </button>
+              )}
+          </div>
+        </AppSectionCard>
+      )}
     </div>
   );
 }
