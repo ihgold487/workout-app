@@ -5469,9 +5469,6 @@ export default function App() {
   const [cardioCompanionLastSyncAt, setCardioCompanionLastSyncAt] = useState(
     () => readCardioCompanionLastSyncAt(initialWorkoutData.ownerUserId)
   );
-  const [cardioCompanionPendingLogs, setCardioCompanionPendingLogs] =
-    useState(0);
-
   useEffect(() => {
     void syncNativeCardioCompanionAppIcon(cardioCompanionMode);
   }, [cardioCompanionMode]);
@@ -6830,7 +6827,6 @@ export default function App() {
   function resetLocalWorkoutDataForUser(userId = null) {
     setCardioWorkoutHistory([]);
     setCardioWorkoutTemplates([]);
-    setCardioCompanionPendingLogs(0);
     setTemplates([]);
     setPlans([]);
     setHistory([]);
@@ -6878,30 +6874,6 @@ export default function App() {
   useEffect(() => {
     authSessionRef.current = authSession;
   }, [authSession]);
-
-  useEffect(() => {
-    const userId = authSession?.user?.id || null;
-    let cancelled = false;
-
-    if (!cardioCompanionMode || !userId) {
-      setCardioCompanionPendingLogs(0);
-      return undefined;
-    }
-
-    getCardioCompanionOutboxCount(userId)
-      .then((count) => {
-        if (!cancelled) {
-          setCardioCompanionPendingLogs(count);
-        }
-      })
-      .catch((error) => {
-        console.error("Failed to read Cardio Companion upload queue:", error);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [authSession?.user?.id, cardioCompanionMode]);
 
   useEffect(() => {
     plateInventoryRef.current = plateInventory;
@@ -7535,7 +7507,6 @@ export default function App() {
     const syncStartRevision = localDataRevisionRef.current;
 
     const pendingLogCount = await getCardioCompanionOutboxCount(session.user.id);
-    setCardioCompanionPendingLogs(pendingLogCount);
 
     setSyncStatus(
       pendingLogCount > 0
@@ -7549,8 +7520,6 @@ export default function App() {
 
     if (pendingLogCount > 0) {
       const flushResult = await flushCardioCompanionOutbox(session.user.id, session);
-      setCardioCompanionPendingLogs(flushResult.remaining.length);
-
       if (flushResult.failed.length > 0) {
         const firstFailure = flushResult.failed[0]?.message;
         throw new Error(
@@ -15109,9 +15078,6 @@ export default function App() {
               // termination before the UI transitions back to the library.
               await queueCardioCompanionLog(cardioUserId, log);
               queuedForCardioSync = true;
-              setCardioCompanionPendingLogs(
-                await getCardioCompanionOutboxCount(cardioUserId)
-              );
             } catch (error) {
               console.error("Failed to queue completed cardio workout:", error);
               setSyncStatus(
@@ -15195,9 +15161,6 @@ export default function App() {
 
                   try {
                     await queueCardioCompanionLogDeletion(cardioUserId, log.id);
-                    setCardioCompanionPendingLogs(
-                      await getCardioCompanionOutboxCount(cardioUserId)
-                    );
                   } catch (error) {
                     console.error("Failed to queue cardio workout deletion:", error);
                     setSyncStatus(
@@ -15402,7 +15365,6 @@ export default function App() {
         onOpenHistory={setSelectedCardioWorkoutHistoryTemplateId}
         onRefreshCardio={() => runAutomaticNormalizedSync("manual")}
         onOpenWorkout={setSelectedCardioWorkoutTemplateId}
-        pendingLogCount={cardioCompanionPendingLogs}
         refreshing={syncLoading}
         syncStatus={syncStatus}
         templates={cardioWorkoutTemplates}

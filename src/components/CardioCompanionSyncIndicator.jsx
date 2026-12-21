@@ -44,6 +44,7 @@ function formatLastSynced(value) {
 }
 
 export default function CardioCompanionSyncIndicator({
+  compact = false,
   health,
   lastSyncedAt,
   onRefresh,
@@ -74,6 +75,33 @@ export default function CardioCompanionSyncIndicator({
       {isActionable && <RefreshCw aria-hidden="true" size={16} />}
     </>
   );
+
+  if (compact) {
+    const compactContent = (
+      <>
+        <Icon aria-hidden="true" size={13} />
+        <span>{presentation.label}</span>
+      </>
+    );
+    const compactClassName = `cardio-companion-sync-indicator cardio-companion-sync-indicator--${presentation.tone} cardio-companion-sync-indicator--compact`;
+
+    return isActionable ? (
+      <button
+        aria-label={`${presentation.label}. ${detail} Refresh cardio from cloud.`}
+        className={compactClassName}
+        disabled={refreshing || !onRefresh}
+        onClick={onRefresh}
+        title={detail}
+        type="button"
+      >
+        {compactContent}
+      </button>
+    ) : (
+      <div aria-live="polite" className={compactClassName} role="status" title={detail}>
+        {compactContent}
+      </div>
+    );
+  }
 
   return isActionable ? (
     <button

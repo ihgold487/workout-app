@@ -4,7 +4,6 @@ import {
   AppPageHeader,
   AppSectionCard,
   AppSectionHeading,
-  AppStatusPill,
 } from "./ui/AppSurface";
 import CardioCompanionSyncIndicator from "./CardioCompanionSyncIndicator";
 import { getCardioWorkoutFormatLabel } from "../utils/cardioWorkouts";
@@ -24,7 +23,6 @@ export default function CardioCompanionHome({
   onOpenHistory,
   onOpenWorkout,
   onRefreshCardio,
-  pendingLogCount,
   refreshing,
   syncStatus,
   templates,
@@ -38,7 +36,16 @@ export default function CardioCompanionHome({
   return (
     <div className="cardio-companion-home">
       <AppPageHeader
-        action={<AppStatusPill tone="accent">Companion</AppStatusPill>}
+        action={
+          <CardioCompanionSyncIndicator
+            compact
+            health={companionSyncHealth}
+            lastSyncedAt={lastCardioCompanionSyncAt}
+            onRefresh={onRefreshCardio}
+            refreshing={refreshing}
+            syncStatus={syncStatus}
+          />
+        }
         icon={
           <img
             alt=""
@@ -47,30 +54,18 @@ export default function CardioCompanionHome({
             src="/cardio-companion-icon.png"
           />
         }
-        subtitle="A focused device for cardio"
         title="Cardio Companion"
       />
 
-      <AppSectionCard className="cardio-companion-home__status" tone="accent">
-        <AppSectionHeading
-          eyebrow="Companion mode"
-          subtitle="Completed workouts save on this iPhone first, then upload through the cardio-only sync queue."
-          title="Ready for cardio"
-        />
-        <CardioCompanionSyncIndicator
-          health={companionSyncHealth}
-          lastSyncedAt={lastCardioCompanionSyncAt}
-          onRefresh={onRefreshCardio}
-          refreshing={refreshing}
-          syncStatus={syncStatus}
-        />
-      </AppSectionCard>
-
       <AppSectionCard className="cardio-companion-home__library">
         <AppSectionHeading
-          eyebrow="Saved workouts"
           subtitle="Tap a workout to review it or begin."
-          title="Cardio library"
+          title={
+            <span className="cardio-companion-home__library-title">
+              <img alt="" aria-hidden="true" src="/cardio-workouts-icon.png" />
+              <span>Cardio workouts</span>
+            </span>
+          }
         />
         {sortedTemplates.length === 0 ? (
           <div className="home-today-card__empty">
@@ -104,7 +99,6 @@ export default function CardioCompanionHome({
                     type="button"
                   >
                     <History size={16} />
-                    <span>History</span>
                   </button>
                 </div>
               </div>
@@ -114,11 +108,7 @@ export default function CardioCompanionHome({
       </AppSectionCard>
 
       <section aria-label="Cardio calendar" className="cardio-companion-home__calendar">
-        <AppSectionHeading
-          eyebrow="Activity"
-          subtitle="Your completed cardio workouts. Tap the calendar to browse by date."
-          title="Calendar"
-        />
+        <AppSectionHeading title="Calendar" />
         <WorkoutCalendar
           bodyWeightEntries={[]}
           cardioHistory={history}
@@ -130,15 +120,6 @@ export default function CardioCompanionHome({
         />
       </section>
 
-      <div className="cardio-companion-home__footer">
-        {history.length} completed cardio workout{history.length === 1 ? "" : "s"}
-        {pendingLogCount > 0 && (
-          <>
-            {" · "}{pendingLogCount} waiting to upload
-          </>
-        )}
-        {" · "}Use Settings to return to the full app.
-      </div>
     </div>
   );
 }

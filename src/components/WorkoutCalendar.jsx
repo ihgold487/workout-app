@@ -39,7 +39,7 @@ const BASE_MEAL_OPTIONS = [
 const DEFAULT_MEAL = "breakfast";
 const DEFAULT_SNACK_MEAL = "snack-1";
 const RIR_PICKER_VALUES = Array.from({ length: 13 }, (_, index) => index * 0.5);
-const CARDIO_WORKOUT_COLOR = "#d32f2f";
+const CARDIO_WORKOUT_COLOR = "#3f5f7d";
 
 function getCompletedWorkoutDurationSeconds(workout) {
   const duration = Number(
