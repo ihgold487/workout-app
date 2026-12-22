@@ -68,6 +68,170 @@ function BloodPressurePicker({ label, onChange, options, value }) {
   );
 }
 
+function daysBetween(startDate, endDate) {
+  return Math.round(
+    (new Date(`${endDate}T00:00:00`) - new Date(`${startDate}T00:00:00`)) /
+      86400000
+  );
+}
+
+function formatTrendDate(date) {
+  const parsed = new Date(`${date}T00:00:00`);
+
+  return Number.isFinite(parsed.getTime())
+    ? parsed.toLocaleDateString([], { day: "numeric", month: "short" })
+    : date;
+}
+
+function BloodPressureTrendChart({ sessions }) {
+  const [selectedDate, setSelectedDate] = useState(null);
+  const points = useMemo(() => {
+    const valuesByDate = new Map();
+
+    sessions.forEach((session) => {
+      const average = getBloodPressureAverage(session.readings);
+      const recordedAt = new Date(session.recordedAt || "");
+      const date = session.date || (
+        Number.isFinite(recordedAt.getTime()) ? getLocalDateKey(recordedAt) : ""
+      );
+
+      if (!date || !average) return;
+
+      const values = valuesByDate.get(date) || {
+        diastolic: [],
+        sessionCount: 0,
+        systolic: [],
+      };
+      values.diastolic.push(average.diastolic);
+      values.systolic.push(average.systolic);
+      values.sessionCount += 1;
+      valuesByDate.set(date, values);
+    });
+
+    return [...valuesByDate.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([date, values]) => ({
+        date,
+        diastolic: Math.round(
+          values.diastolic.reduce((sum, value) => sum + value, 0) /
+            values.diastolic.length
+        ),
+        sessionCount: values.sessionCount,
+        systolic: Math.round(
+          values.systolic.reduce((sum, value) => sum + value, 0) /
+            values.systolic.length
+        ),
+      }));
+  }, [sessions]);
+
+  if (points.length === 0) return null;
+
+  const width = 360;
+  const height = 220;
+  const padding = { bottom: 30, left: 38, right: 14, top: 18 };
+  const plotWidth = width - padding.left - padding.right;
+  const plotHeight = height - padding.top - padding.bottom;
+  const firstDate = points[0].date;
+  const lastDate = points.at(-1).date;
+  const dateSpan = Math.max(1, daysBetween(firstDate, lastDate));
+  const readings = points.flatMap((point) => [point.systolic, point.diastolic]);
+  const minimum = Math.max(0, Math.floor((Math.min(...readings) - 10) / 10) * 10);
+  const maximum = Math.ceil((Math.max(...readings) + 10) / 10) * 10;
+  const valueSpan = Math.max(1, maximum - minimum);
+  const plotted = points.map((point) => ({
+    ...point,
+    x: points.length === 1
+      ? width / 2
+      : padding.left + (daysBetween(firstDate, point.date) / dateSpan) * plotWidth,
+    diastolicY: height - padding.bottom - ((point.diastolic - minimum) / valueSpan) * plotHeight,
+    systolicY: height - padding.bottom - ((point.systolic - minimum) / valueSpan) * plotHeight,
+  }));
+  const pathFor = (key) => plotted
+    .map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(1)} ${point[key].toFixed(1)}`)
+    .join(" ");
+  const selectedPoint = plotted.find((point) => point.date === selectedDate) || plotted.at(-1);
+  const middlePoint = plotted[Math.floor((plotted.length - 1) / 2)];
+
+  return (
+    <div
+      style={{
+        background: "var(--surface-muted)",
+        border: "1px solid var(--border)",
+        borderRadius: "10px",
+        display: "grid",
+        gap: "8px",
+        padding: "10px",
+      }}
+    >
+      <div style={{ alignItems: "baseline", display: "flex", flexWrap: "wrap", gap: "8px", justifyContent: "space-between" }}>
+        <strong>Blood-pressure trend</strong>
+        <span style={{ color: "var(--text-muted)", fontSize: "12px" }}>
+          Daily session averages · mm Hg
+        </span>
+      </div>
+      <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "12px", color: "var(--text-muted)", fontSize: "12px" }}>
+        <span style={{ alignItems: "center", display: "inline-flex", gap: "5px" }}><i aria-hidden="true" style={{ background: "#c62828", borderRadius: "999px", height: "3px", width: "16px" }} />Systolic</span>
+        <span style={{ alignItems: "center", display: "inline-flex", gap: "5px" }}><i aria-hidden="true" style={{ background: "#3f5f9b", borderRadius: "999px", height: "3px", width: "16px" }} />Diastolic</span>
+      </div>
+      <svg
+        aria-label="Blood-pressure trend chart. Select a point to see that day’s average."
+        role="img"
+        style={{ display: "block", width: "100%" }}
+        viewBox={`0 0 ${width} ${height}`}
+      >
+        <line x1={padding.left} x2={width - padding.right} y1={padding.top} y2={padding.top} stroke="var(--border)" />
+        <line x1={padding.left} x2={width - padding.right} y1={height - padding.bottom} y2={height - padding.bottom} stroke="var(--border)" />
+        <line x1={padding.left} x2={padding.left} y1={padding.top} y2={height - padding.bottom} stroke="var(--border)" />
+        <text fill="var(--text-muted)" fontSize="10" textAnchor="end" x={padding.left - 6} y={padding.top + 4}>{maximum}</text>
+        <text fill="var(--text-muted)" fontSize="10" textAnchor="end" x={padding.left - 6} y={height - padding.bottom + 4}>{minimum}</text>
+        <path d={pathFor("systolicY")} fill="none" stroke="#c62828" strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" />
+        <path d={pathFor("diastolicY")} fill="none" stroke="#3f5f9b" strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" />
+        {plotted.flatMap((point) => [
+          <circle
+            aria-label={`${formatTrendDate(point.date)} systolic ${point.systolic} mm Hg`}
+            cx={point.x}
+            cy={point.systolicY}
+            fill="#c62828"
+            key={`${point.date}-systolic`}
+            onClick={() => setSelectedDate(point.date)}
+            r="5"
+            role="button"
+            style={{ cursor: "pointer" }}
+            tabIndex="0"
+          />,
+          <circle
+            aria-label={`${formatTrendDate(point.date)} diastolic ${point.diastolic} mm Hg`}
+            cx={point.x}
+            cy={point.diastolicY}
+            fill="#3f5f9b"
+            key={`${point.date}-diastolic`}
+            onClick={() => setSelectedDate(point.date)}
+            r="5"
+            role="button"
+            style={{ cursor: "pointer" }}
+            tabIndex="0"
+          />,
+        ])}
+        {plotted.length === 1 ? (
+          <text fill="var(--text-muted)" fontSize="10" textAnchor="middle" x={width / 2} y={height - 7}>{formatTrendDate(firstDate)}</text>
+        ) : (
+          <text fill="var(--text-muted)" fontSize="10" x={padding.left} y={height - 7}>{formatTrendDate(firstDate)}</text>
+        )}
+        {plotted.length > 2 && (
+          <text fill="var(--text-muted)" fontSize="10" textAnchor="middle" x={middlePoint.x} y={height - 7}>{formatTrendDate(middlePoint.date)}</text>
+        )}
+        {plotted.length > 1 && (
+          <text fill="var(--text-muted)" fontSize="10" textAnchor="end" x={width - padding.right} y={height - 7}>{formatTrendDate(lastDate)}</text>
+        )}
+      </svg>
+      <span aria-live="polite" style={{ color: "var(--text-muted)", fontSize: "12px" }}>
+        {formatTrendDate(selectedPoint.date)} · {selectedPoint.systolic}/{selectedPoint.diastolic} mm Hg
+        {selectedPoint.sessionCount > 1 ? ` · ${selectedPoint.sessionCount} sessions averaged` : ""}
+      </span>
+    </div>
+  );
+}
+
 export default function BloodPressureSheet({
   initialDate,
   onClose,
@@ -172,6 +336,7 @@ export default function BloodPressureSheet({
 
         {sortedSessions.length > 0 && (
           <div style={{ borderTop: "1px solid var(--border)", display: "grid", gap: "8px", paddingTop: "14px" }}>
+            <BloodPressureTrendChart sessions={sortedSessions} />
             <strong>Recorded sessions</strong>
             {sortedSessions.map((session) => {
               const average = getBloodPressureAverage(session.readings);

@@ -4338,7 +4338,7 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
   const [mealCopyDestinationMeal, setMealCopyDestinationMeal] =
     useState(DEFAULT_MEAL);
   const [selectedDate, setSelectedDate] = useState(getTodayKey);
-  const [dayPanelOpen, setDayPanelOpen] = useState(true);
+  const [dayPanelOpen, setDayPanelOpen] = useState(false);
   const [calorieHistorySheetOpen, setCalorieHistorySheetOpen] = useState(false);
   const [calorieGoalPickerOpen, setCalorieGoalPickerOpen] = useState(false);
   const [calorieTargetSyncStatus, setCalorieTargetSyncStatus] = useState("");
