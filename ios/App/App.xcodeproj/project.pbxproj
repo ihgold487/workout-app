@@ -16,6 +16,7 @@
 		50A10A5F28B16A3000010001 /* MainViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A10A5E28B16A3000010001 /* MainViewController.swift */; };
 		50A10A6128B16A3000010001 /* WorkoutIdleTimerPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A10A6028B16A3000010001 /* WorkoutIdleTimerPlugin.swift */; };
 		50A10A9128B16A3000010001 /* AppleHealthPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A10A9028B16A3000010001 /* AppleHealthPlugin.swift */; };
+		50F1A30228B16A3000010001 /* OutdoorWorkoutPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50F1A30128B16A3000010001 /* OutdoorWorkoutPlugin.swift */; };
 		50A10A6328B16A3000010001 /* PickerHapticsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A10A6228B16A3000010001 /* PickerHapticsPlugin.swift */; };
 		50A10A6528B16A3000010001 /* RestTimerActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A10A6428B16A3000010001 /* RestTimerActivityAttributes.swift */; };
 		50A10A6628B16A3000010001 /* RestTimerActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A10A6428B16A3000010001 /* RestTimerActivityAttributes.swift */; };
@@ -91,6 +92,7 @@
 		50A10A5E28B16A3000010001 /* MainViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainViewController.swift; sourceTree = "<group>"; };
 		50A10A6028B16A3000010001 /* WorkoutIdleTimerPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutIdleTimerPlugin.swift; sourceTree = "<group>"; };
 		50A10A9028B16A3000010001 /* AppleHealthPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleHealthPlugin.swift; sourceTree = "<group>"; };
+		50F1A30128B16A3000010001 /* OutdoorWorkoutPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutdoorWorkoutPlugin.swift; sourceTree = "<group>"; };
 		50A10A6228B16A3000010001 /* PickerHapticsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickerHapticsPlugin.swift; sourceTree = "<group>"; };
 		50A10A6428B16A3000010001 /* RestTimerActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestTimerActivityAttributes.swift; sourceTree = "<group>"; };
 		50A10A6728B16A3000010001 /* RestTimerLiveActivityPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestTimerLiveActivityPlugin.swift; sourceTree = "<group>"; };
@@ -178,6 +180,7 @@
 				50A10A5E28B16A3000010001 /* MainViewController.swift */,
 				50A10A6028B16A3000010001 /* WorkoutIdleTimerPlugin.swift */,
 				50A10A9028B16A3000010001 /* AppleHealthPlugin.swift */,
+				50F1A30128B16A3000010001 /* OutdoorWorkoutPlugin.swift */,
 				50A10A6228B16A3000010001 /* PickerHapticsPlugin.swift */,
 				50F1A10128B16A3000010001 /* ProvisioningExpiryPlugin.swift */,
 				50F1A20128B16A3000010001 /* CardioCompanionAppIconPlugin.swift */,
@@ -423,6 +426,7 @@
 				50A10A5F28B16A3000010001 /* MainViewController.swift in Sources */,
 				50A10A6128B16A3000010001 /* WorkoutIdleTimerPlugin.swift in Sources */,
 				50A10A9128B16A3000010001 /* AppleHealthPlugin.swift in Sources */,
+				50F1A30228B16A3000010001 /* OutdoorWorkoutPlugin.swift in Sources */,
 				50A10A6328B16A3000010001 /* PickerHapticsPlugin.swift in Sources */,
 				50F1A10228B16A3000010001 /* ProvisioningExpiryPlugin.swift in Sources */,
 				50F1A20228B16A3000010001 /* CardioCompanionAppIconPlugin.swift in Sources */,

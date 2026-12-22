@@ -86,6 +86,7 @@ import {
   skipSpotifyPrevious,
   toggleSpotifyPlayback,
 } from "../native/spotifyPlayback";
+import { OutdoorWorkoutAnalysis } from "./OutdoorWorkoutFlow";
 
 function Field({ children, label }) {
   return (
@@ -4284,7 +4285,7 @@ export function CompletedCardioWorkoutSheet({
           )}
         </div>
 
-        {heartRateTimelineSamples.length > 0 && (
+        {heartRateTimelineSamples.length > 0 && !workout.outdoor && (
           <WorkoutHeartRateTimeline
             coolDown={coolDownHeartRate}
             endAt={coolDownHeartRate?.endedAt || workout.completedAt || workout.completed_at}
@@ -4293,6 +4294,8 @@ export function CompletedCardioWorkoutSheet({
             startedAt={workout.startedAt || workout.started_at}
           />
         )}
+
+        {workout.outdoor && <OutdoorWorkoutAnalysis workout={workout} />}
 
         {coolDownHeartRateSummary && (
           <div className="completed-cardio-workout-sheet__cooldown">

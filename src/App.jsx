@@ -78,6 +78,7 @@ import {
   CardioWorkoutEditor,
   CardioWorkoutHistory,
 } from "./components/CardioWorkoutFlow";
+import OutdoorWorkoutFlow from "./components/OutdoorWorkoutFlow";
 import {
   AppPageHeader,
   AppSectionCard,
@@ -5420,6 +5421,7 @@ export default function App() {
   const [selectedCardioWorkoutTemplateId, setSelectedCardioWorkoutTemplateId] =
     useState(null);
   const [cardioWorkoutActive, setCardioWorkoutActive] = useState(false);
+  const [outdoorWorkoutOpen, setOutdoorWorkoutOpen] = useState(false);
   const [selectedCardioWorkoutHistoryTemplateId, setSelectedCardioWorkoutHistoryTemplateId] =
     useState(null);
   const [selectedCardioWorkoutLog, setSelectedCardioWorkoutLog] = useState(null);
@@ -15063,6 +15065,25 @@ export default function App() {
     );
   }
 
+  if (outdoorWorkoutOpen) {
+    return renderAppShell(
+      <OutdoorWorkoutFlow
+        onCancel={() => setOutdoorWorkoutOpen(false)}
+        onComplete={async (log) => {
+          setCardioWorkoutHistory((currentHistory) => [log, ...currentHistory]);
+          setOutdoorWorkoutOpen(false);
+          if (authSessionRef.current?.user?.id) {
+            window.setTimeout(() => {
+              runAutomaticNormalizedSync("outdoor workout completion");
+            }, 0);
+          }
+        }}
+      />,
+      "home",
+      { showBottomNav: false }
+    );
+  }
+
   if (selectedCardioWorkoutTemplate) {
     return renderAppShell(
       <CardioWorkoutDetail
@@ -15593,6 +15614,14 @@ export default function App() {
 
       {cardioWorkoutsExpanded && (
         <>
+          <button
+            className="app-secondary-action"
+            onClick={() => setOutdoorWorkoutOpen(true)}
+            style={{ marginBottom: "10px", width: "100%" }}
+            type="button"
+          >
+            Record outdoor walk or run
+          </button>
           <div
             style={{
               alignItems: "center",

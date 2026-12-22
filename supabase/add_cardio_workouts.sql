@@ -29,7 +29,7 @@ create table if not exists public.cardio_workout_logs (
   source_key text not null,
   template_source_key text,
   template_name text,
-  workout_format text not null check (workout_format in ('steady', 'hiit')),
+  workout_format text not null check (workout_format in ('steady', 'hiit', 'outdoor')),
   exercise_snapshot jsonb not null default '{}'::jsonb,
   prescription jsonb not null default '{}'::jsonb,
   results jsonb not null default '{}'::jsonb,

@@ -802,6 +802,9 @@ final class WatchWorkoutSessionCoordinator: NSObject, HKWorkoutSessionDelegate {
         case "runningOutdoor":
             configuration.activityType = .running
             configuration.locationType = .outdoor
+        case "walkingOutdoor":
+            configuration.activityType = .walking
+            configuration.locationType = .outdoor
         default:
             configuration.activityType = .other
             configuration.locationType = .unknown

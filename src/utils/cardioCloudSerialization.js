@@ -45,6 +45,10 @@ export function createCloudCardioResults(log) {
   const results = clone(objectOrEmpty(log?.results));
   const completionMetadata = completionMetadataFromLog(log);
 
+  if (log?.outdoor && typeof log.outdoor === "object") {
+    results._outdoor = clone(log.outdoor);
+  }
+
   if (Object.keys(completionMetadata).length > 0) {
     results[CARDIO_COMPLETION_METADATA_KEY] = {
       version: CARDIO_COMPLETION_METADATA_VERSION,
@@ -57,6 +61,8 @@ export function createCloudCardioResults(log) {
 
 export function hydrateCardioCloudResults(log, heartRateSamples = []) {
   const results = clone(objectOrEmpty(log?.results));
+  const outdoor = objectOrEmpty(results._outdoor);
+  delete results._outdoor;
   const completionMetadata = completionMetadataFromResults(results);
   // This is a cloud transport envelope. Restore its local top-level fields,
   // but do not duplicate it in local persistence or JSON exports.
@@ -92,6 +98,7 @@ export function hydrateCardioCloudResults(log, heartRateSamples = []) {
 
   return {
     completionMetadata,
+    outdoor: Object.keys(outdoor).length > 0 ? outdoor : null,
     results: {
       ...results,
       ...(hasHeartRate ? { heartRate } : {}),
@@ -163,6 +170,13 @@ function completionArrayCompleteness(items, field) {
 
 function localCompletionIsRicher(local, cloud) {
   if (
+    Array.isArray(local?.outdoor?.routePoints) &&
+    local.outdoor.routePoints.length > (cloud?.outdoor?.routePoints?.length || 0)
+  ) {
+    return true;
+  }
+
+  if (
     shouldKeepLocalSamples(
       local?.results?.heartRate,
       cloud?.results?.heartRate
@@ -202,6 +216,7 @@ export function mergeDownloadedCardioLog(cloudLog, localLog) {
     ...(localLog.format ? { format: localLog.format } : {}),
     ...(localLog.prescription ? { prescription: clone(localLog.prescription) } : {}),
     ...(localLog.results ? { results: clone(localLog.results) } : {}),
+    ...(localLog.outdoor ? { outdoor: clone(localLog.outdoor) } : {}),
     ...(Array.isArray(localLog.segments) ? { segments: clone(localLog.segments) } : {}),
     ...(localLog.startedAt ? { startedAt: localLog.startedAt } : {}),
     ...(localLog.templateId != null ? { templateId: localLog.templateId } : {}),

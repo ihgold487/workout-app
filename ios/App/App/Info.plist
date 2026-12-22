@@ -50,7 +50,9 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Connect to an external heart-rate monitor when you choose to test or use one for a workout.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Workout can read heart-rate data from Apple Health when you choose to connect an Apple Watch workout.</string>
+	<string>Workout can read heart-rate data from Apple Health when you record a cardio or outdoor activity with your Apple Watch.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Workout uses your precise location while you record an outdoor walk or run so it can save your route, distance, speed, and elevation.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>
@@ -72,5 +74,9 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 </dict>
 </plist>

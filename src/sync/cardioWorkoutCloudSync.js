@@ -274,7 +274,7 @@ function cloudTemplateToLocal(template) {
 }
 
 export function cloudLogToLocal(log, segments = [], heartRateSamples = []) {
-  const { completionMetadata, results: hydratedResults } = hydrateCardioCloudResults(
+  const { completionMetadata, outdoor, results: hydratedResults } = hydrateCardioCloudResults(
     log,
     heartRateSamples
   );
@@ -312,6 +312,7 @@ export function cloudLogToLocal(log, segments = [], heartRateSamples = []) {
     format: log.workout_format,
     id: parseLocalSourceKey(log.source_key),
     notes: log.notes || "",
+    ...(outdoor ? { outdoor } : {}),
     prescription: log.prescription || {},
     results,
     segments: segments.map((segment) => ({
