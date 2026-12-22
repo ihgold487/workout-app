@@ -29,6 +29,10 @@ import ExerciseDetailDialog from "./ExerciseDetailDialog";
 import ExerciseLibraryEditDialog from "./ExerciseLibraryEditDialog";
 import MuscleMap from "./MuscleMap";
 import {
+  getClosestLoadableWeight,
+  getPlateCalculatorEquipmentId,
+} from "./PlateLoadingCalculator";
+import {
   AppPageHeader,
   AppSectionCard,
   AppSectionHeading,
@@ -71,6 +75,26 @@ import {
 
 const DELOAD_TARGET_REDUCTION_PERCENT = 0.01;
 const FATIGUE_RATIO_BLEND_TOWARD_FLAT = 0.5;
+
+function getDefaultPlateLoadingEquipmentId(exercise) {
+  const name = String(exercise?.name || "")
+    .toLowerCase()
+    .replace(/&/g, "and")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+  if (name.includes("belt squat") || name.includes("squats belt")) {
+    return "landmine";
+  }
+
+  if (name === "kneeling crunches" || name === "kneeling side crunches") {
+    return "cable";
+  }
+
+  return /\b(crunch|crunches|sit up|sit ups|situp|situps)\b/.test(name)
+    ? "tricepBar"
+    : null;
+}
 
 function IconButton({
   children,
@@ -309,6 +333,7 @@ export default function TemplateView({
   plans = [],
   setPlans,
   planWeekOverride = null,
+  plateInventory,
   sessions,
   setSessions,
   setSelectedSessionId,
@@ -492,6 +517,24 @@ export default function TemplateView({
         resolvedLibraryExercise?.minimumWeightIncrement ??
         templateExercise?.minimumWeightIncrement,
     };
+  }
+
+  function getLoadableWeightForExercise(exercise, weight) {
+    const equipmentId =
+      getDefaultPlateLoadingEquipmentId(exercise) ||
+      getPlateCalculatorEquipmentId(exercise?.equipment, null);
+
+    if (!equipmentId) {
+      return null;
+    }
+
+    const loadable = getClosestLoadableWeight(
+      weight,
+      equipmentId,
+      plateInventory
+    );
+
+    return Number.isFinite(loadable?.weight) ? loadable.weight : null;
   }
 
   function getExerciseDetailRecord(templateExercise) {
@@ -1364,6 +1407,8 @@ export default function TemplateView({
           maxRepDeviation: targetAttributes.maxRepDeviation,
           minRepDeviation: targetAttributes.minRepDeviation,
           minimumReps: targetMinimumReps,
+          normalizeWeight: (weight) =>
+            getLoadableWeightForExercise(recommendationExercise, weight) ?? weight,
           preferredRepWindow: 2,
           setIndex,
           targetReps,
@@ -1380,7 +1425,8 @@ export default function TemplateView({
           maxRepDeviation: targetAttributes.maxRepDeviation,
           minimumReps: targetMinimumReps,
           minRepDeviation: targetAttributes.minRepDeviation,
-          preferHigherRepsForFirstSet: setIndex === 0,
+          normalizeWeight: (weight) =>
+            getLoadableWeightForExercise(recommendationExercise, weight) ?? weight,
           preferredRepWindow: 2,
           previousE1RM: latestBaselineE1RM,
           progressionPercent:
@@ -1403,7 +1449,8 @@ export default function TemplateView({
       plan,
       currentPlanWeek
     );
-    const firstSet = getExerciseSetsForPlanWeek(exercise, weekPrescription)[0];
+    const effectiveExercise = getEffectivePlanExercise(exercise, plan);
+    const firstSet = effectiveExercise.sets?.[0];
 
     if (!firstSet) {
       return null;
@@ -1420,7 +1467,7 @@ export default function TemplateView({
       libraryExercise
     );
     const dynamicTarget = getDynamicTargetPrescription({
-      exercise,
+      exercise: effectiveExercise,
       libraryExercise,
       plan,
       setIndex: 0,
@@ -1578,7 +1625,11 @@ export default function TemplateView({
 
       exercises: template.exercises.map((exercise) => {
         const libraryExercise = getLibraryExerciseForCalculation(exercise);
-        const latestPerformance = getLatestHistoryPerformance(exercise);
+        // Session View uses the current week's resolved prescription to find
+        // comparable history. Do the same before snapshotting its initial
+        // targets so Preview and the workout begin from one reference.
+        const effectiveExercise = getEffectivePlanExercise(exercise, plan);
+        const latestPerformance = getLatestHistoryPerformance(effectiveExercise);
         const latestHistoryExercise = latestPerformance?.exercise;
 
         return {
@@ -1603,7 +1654,7 @@ export default function TemplateView({
                 weekPrescription,
               });
               const dynamicTarget = getDynamicTargetPrescription({
-                exercise,
+                exercise: effectiveExercise,
                 libraryExercise,
                 plan,
                 setIndex,

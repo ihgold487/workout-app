@@ -193,6 +193,32 @@ test("a prescribed rep range never recommends below its lower bound", () => {
   assert.ok(target.recommendation.reps <= 8);
 });
 
+test("initial targets retain a capped rep progression above a prescribed range", () => {
+  const target = recommendTargetPrescription({
+    exercise: {},
+    goalMode: "progress",
+    maxProgressionPercent: 0.025,
+    maxRepDeviation: 1,
+    minRepDeviation: 0,
+    minimumReps: 10,
+    previousE1RM: 43.083333333333336,
+    progressionPercent: 0.005,
+    recentActualWeights: [27.5],
+    targetReps: 15,
+    targetRir: 2,
+    weightIncrement: 2.5,
+  });
+
+  assert.deepEqual(
+    {
+      reps: target.recommendation.reps,
+      rir: target.recommendation.rir,
+      weight: target.recommendation.weight,
+    },
+    { reps: 16, rir: 2, weight: 27.5 }
+  );
+});
+
 test("target attributes override rep deviations and the progression cap", () => {
   const target = recommendTargetPrescription({
     allowedRepWindow: 2,

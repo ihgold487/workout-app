@@ -15261,6 +15261,7 @@ export default function App() {
         history={history}
         onEditCommitted={persistCommittedWorkoutTemplate}
         onAutoStartHandled={() => setAutoStartTemplateId(null)}
+        plateInventory={plateInventory}
         plans={plans}
         setPlans={(nextPlans) => {
           setPlans(nextPlans);

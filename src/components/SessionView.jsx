@@ -2042,7 +2042,6 @@ export default function SessionView({
               normalizeWeight: (weight) =>
                 getLoadableWeightForExercise(calculationExercise, weight) ??
                 weight,
-              preferHigherRepsForFirstSet: setIndex === 0,
               preferredRepWindow: 2,
               previousE1RM: baselineE1RM,
               progressionPercent:
