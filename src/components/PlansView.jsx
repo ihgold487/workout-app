@@ -74,6 +74,11 @@ import {
   getDefaultRirPeriodizationMode,
   getRirForPlanWeek,
 } from "../utils/rirPeriodization";
+import {
+  DEFAULT_DELOAD_RIR,
+  DEFAULT_DELOAD_SETS,
+  isCustomDeloadPrescription,
+} from "../utils/deloadPrescription";
 
 function ExplainedActionButton({
   children,
@@ -1838,9 +1843,9 @@ function getDefaultWeeklyPrescriptions({
         : { minimumReps: String(trainingWeeks[0].minimumReps) }),
       reps: String(trainingWeeks[0]?.reps || base.reps),
       restSeconds: String(trainingWeeks[0]?.restSeconds || base.restSeconds),
-      rir: "5",
+      rir: DEFAULT_DELOAD_RIR,
       dropSets: "0",
-      sets: "2",
+      sets: DEFAULT_DELOAD_SETS,
       weekNumber: weekCount + 1,
     },
   ];
@@ -1932,9 +1937,11 @@ function WeeklyPrescriptionSheet({
   exercise,
   onClose,
   onEditValue,
+  onRestoreDeloadDefaults,
   weeklyPrescriptions,
 }) {
   const [isClosing, setIsClosing] = useState(false);
+  const customDeloadWeek = weeklyPrescriptions.find(isCustomDeloadPrescription);
 
   if (!exercise) {
     return null;
@@ -2053,6 +2060,32 @@ function WeeklyPrescriptionSheet({
           </button>
         </div>
 
+        {customDeloadWeek && (
+          <div
+            style={{
+              alignItems: "center",
+              background: "var(--surface-muted)",
+              borderRadius: "8px",
+              display: "flex",
+              gap: "10px",
+              justifyContent: "space-between",
+              marginBottom: "12px",
+              padding: "8px 10px",
+            }}
+          >
+            <span style={{ fontSize: "13px", fontWeight: "bold" }}>
+              Custom deload
+            </span>
+            <button
+              onClick={() => onRestoreDeloadDefaults(customDeloadWeek.weekNumber)}
+              style={{ fontSize: "12px", minHeight: "32px", padding: "5px 8px" }}
+              type="button"
+            >
+              Restore defaults
+            </button>
+          </div>
+        )}
+
         <div
           style={{
             display: "grid",
@@ -2101,7 +2134,9 @@ function WeeklyPrescriptionSheet({
               ].map((field) => {
                 const canEdit =
                   !week.isDeload ||
+                  field === "sets" ||
                   field === "dropSets" ||
+                  field === "rir" ||
                   field === "restSeconds";
 
                 return (
@@ -3602,7 +3637,10 @@ export default function PlansView({
               (scope.allWeeks ||
                 Number(week.weekNumber) === Number(weekNumber))) ||
               (week.isDeload &&
-                (field === "dropSets" || field === "restSeconds") &&
+                (field === "sets" ||
+                  field === "dropSets" ||
+                  field === "rir" ||
+                  field === "restSeconds") &&
                 Number(week.weekNumber) === Number(weekNumber)))
               ? applyValueToWeek(week)
               : week
@@ -5816,6 +5854,28 @@ export default function PlansView({
               allExercises: false,
               allWeeks: false,
             });
+          }}
+          onRestoreDeloadDefaults={(weekNumber) => {
+            const restoreScope = {
+              allDays: false,
+              allExercises: false,
+              allWeeks: false,
+            };
+
+            updateWeeklyPrescriptionValue(
+              weeklyPrescriptionExercise.previewSlotKey,
+              weekNumber,
+              "sets",
+              DEFAULT_DELOAD_SETS,
+              restoreScope
+            );
+            updateWeeklyPrescriptionValue(
+              weeklyPrescriptionExercise.previewSlotKey,
+              weekNumber,
+              "rir",
+              DEFAULT_DELOAD_RIR,
+              restoreScope
+            );
           }}
         />
       )}

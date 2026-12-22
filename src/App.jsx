@@ -45,6 +45,7 @@ import {
 } from "lucide-react";
 import { seedExercises } from "./data/seedExercises";
 import { getRirForPlanWeek } from "./utils/rirPeriodization";
+import { shouldRetryPendingNormalSync } from "./utils/pendingNormalSyncRecovery";
 import {
   getCloudBackupHealth,
   isCloudBackupCheckInProgress,
@@ -7703,6 +7704,57 @@ export default function App() {
     cardioCompanionMode,
     indexedDbReady,
     localOwnerUserId,
+  ]);
+
+  useEffect(() => {
+    const userId = authSession?.user?.id;
+
+    if (!userId) {
+      return undefined;
+    }
+
+    function retryQueuedNormalSync() {
+      if (
+        !shouldRetryPendingNormalSync({
+          cardioCompanionMode,
+          hasQueuedChanges: normalizedSyncDirtyDomainsRef.current.size > 0,
+          isAutomaticSyncAvailable: isAutomaticSyncAvailable(),
+          isCurrentUserHydrated:
+            automaticSyncHydratedUserRef.current === userId,
+          syncInFlight: automaticSyncInFlightRef.current,
+        })
+      ) {
+        return;
+      }
+
+      void runAutomaticNormalizedSync("queued backup recovery");
+    }
+
+    function handleVisibilityChange() {
+      if (document.visibilityState === "visible") {
+        retryQueuedNormalSync();
+      }
+    }
+
+    retryQueuedNormalSync();
+    window.addEventListener("online", retryQueuedNormalSync);
+    window.addEventListener("focus", retryQueuedNormalSync);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      window.removeEventListener("online", retryQueuedNormalSync);
+      window.removeEventListener("focus", retryQueuedNormalSync);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+    // The handler reads current sync state from refs to avoid rerunning the
+    // effect for every queued-domain update.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    appAccessAllowed,
+    approvalFromCache,
+    authSession?.user?.id,
+    cardioCompanionMode,
+    indexedDbReady,
   ]);
 
   useEffect(() => {
