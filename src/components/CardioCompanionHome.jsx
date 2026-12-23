@@ -1,4 +1,4 @@
-import { History } from "lucide-react";
+import { History, MapPin } from "lucide-react";
 import WorkoutCalendar from "./WorkoutCalendar";
 import {
   AppPageHeader,
@@ -22,6 +22,7 @@ export default function CardioCompanionHome({
   lastCardioCompanionSyncAt,
   onOpenHistory,
   onOpenWorkout,
+  onRecordOutdoorActivity,
   onRefreshCardio,
   refreshing,
   syncStatus,
@@ -67,6 +68,13 @@ export default function CardioCompanionHome({
             </span>
           }
         />
+        <button
+          className="app-secondary-action cardio-companion-home__outdoor-action"
+          onClick={onRecordOutdoorActivity}
+          type="button"
+        >
+          <MapPin size={18} /> Record outdoor walk or run
+        </button>
         {sortedTemplates.length === 0 ? (
           <div className="home-today-card__empty">
             No saved cardio workouts are available yet.

@@ -33,9 +33,9 @@ export async function getOutdoorWorkoutState() {
   return OutdoorWorkout.getState();
 }
 
-export async function showOutdoorMap({ followsUser, x, y, width, height }) {
+export async function showOutdoorMap({ followsUser, interactive = true, x, y, width, height }) {
   if (!canUseNativeOutdoorWorkout()) return { visible: false };
-  return OutdoorWorkout.showMap({ followsUser, x, y, width, height });
+  return OutdoorWorkout.showMap({ followsUser, interactive, x, y, width, height });
 }
 
 export async function hideOutdoorMap() {

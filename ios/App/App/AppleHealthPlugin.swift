@@ -247,6 +247,10 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
         CAPPluginMethod(name: "getDiagnostics", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "resetDiagnostics", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "runDebugSimulation", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "startWorkoutCapture", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setWorkoutCapturePaused", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getWorkoutCapture", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "finishWorkoutCapture", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "disconnect", returnType: CAPPluginReturnPromise)
     ]
 
@@ -268,6 +272,10 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
     private var diagnosticEvents: [[String: Any]] = []
     private var diagnosticEventsTruncated = false
     private var debugSimulationWorkItems: [DispatchWorkItem] = []
+    private var workoutCaptureActive = false
+    private var workoutCapturePaused = false
+    private var workoutCaptureSamples: [[String: Any]] = []
+    private let maximumWorkoutCaptureSamples = 18_000
     private let savedMonitorIdentifierKey = "externalHeartRateMonitorIdentifier"
     private let savedMonitorNameKey = "externalHeartRateMonitorName"
 
@@ -370,6 +378,34 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
         #else
         call.reject("Heart-rate simulation is unavailable in production builds.")
         #endif
+    }
+
+    @objc func startWorkoutCapture(_ call: CAPPluginCall) {
+        workoutCaptureActive = true
+        workoutCapturePaused = false
+        workoutCaptureSamples = []
+        call.resolve(workoutCapturePayload())
+    }
+
+    @objc func setWorkoutCapturePaused(_ call: CAPPluginCall) {
+        guard workoutCaptureActive else {
+            call.resolve(workoutCapturePayload())
+            return
+        }
+        workoutCapturePaused = call.getBool("paused", false)
+        call.resolve(workoutCapturePayload())
+    }
+
+    @objc func getWorkoutCapture(_ call: CAPPluginCall) {
+        call.resolve(workoutCapturePayload())
+    }
+
+    @objc func finishWorkoutCapture(_ call: CAPPluginCall) {
+        let payload = workoutCapturePayload()
+        workoutCaptureActive = false
+        workoutCapturePaused = false
+        workoutCaptureSamples = []
+        call.resolve(payload)
     }
 
     @objc func disconnect(_ call: CAPPluginCall) {
@@ -532,12 +568,14 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
         emittedSampleCount += 1
         sampleSequence += 1
 
-        notifyListeners("heartRateSample", data: [
+        let sample: [String: Any] = [
             "beatsPerMinute": beatsPerMinute,
             "nativeSequence": sampleSequence,
             "sampledAt": timestamp(),
             "sourceName": peripheral.name ?? "External Bluetooth heart-rate monitor"
-        ])
+        ]
+        recordWorkoutCaptureSample(sample)
+        notifyListeners("heartRateSample", data: sample)
     }
 
     public func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
@@ -648,12 +686,14 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
         parsedSampleCount += 1
         emittedSampleCount += 1
         sampleSequence += 1
-        notifyListeners("heartRateSample", data: [
+        let sample: [String: Any] = [
             "beatsPerMinute": beatsPerMinute,
             "nativeSequence": sampleSequence,
             "sampledAt": timestamp(),
             "sourceName": "Debug external heart-rate source"
-        ])
+        ]
+        recordWorkoutCaptureSample(sample)
+        notifyListeners("heartRateSample", data: sample)
     }
     #else
     private func cancelDebugSimulation() {}
@@ -695,6 +735,22 @@ public class ExternalHeartRatePlugin: CAPPlugin, CAPBridgedPlugin, CBCentralMana
     private func saveMonitor(_ peripheral: CBPeripheral) {
         UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: savedMonitorIdentifierKey)
         UserDefaults.standard.set(peripheral.name ?? "External heart-rate monitor", forKey: savedMonitorNameKey)
+    }
+
+    private func recordWorkoutCaptureSample(_ sample: [String: Any]) {
+        guard workoutCaptureActive, !workoutCapturePaused else { return }
+        if workoutCaptureSamples.count >= maximumWorkoutCaptureSamples {
+            workoutCaptureSamples.removeFirst()
+        }
+        workoutCaptureSamples.append(sample)
+    }
+
+    private func workoutCapturePayload() -> [String: Any] {
+        [
+            "active": workoutCaptureActive,
+            "paused": workoutCapturePaused,
+            "samples": workoutCaptureSamples
+        ]
     }
 
     private func savedMonitorName() -> String {

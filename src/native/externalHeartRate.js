@@ -87,3 +87,23 @@ export async function runExternalHeartRateDebugSimulation(mode) {
   }
   return ExternalHeartRate.runDebugSimulation({ mode });
 }
+
+export async function startExternalHeartRateWorkoutCapture() {
+  if (!canUseNativeExternalHeartRate()) return { active: false, samples: [] };
+  return ExternalHeartRate.startWorkoutCapture();
+}
+
+export async function setExternalHeartRateWorkoutCapturePaused(paused) {
+  if (!canUseNativeExternalHeartRate()) return { active: false, samples: [] };
+  return ExternalHeartRate.setWorkoutCapturePaused({ paused: Boolean(paused) });
+}
+
+export async function getExternalHeartRateWorkoutCapture() {
+  if (!canUseNativeExternalHeartRate()) return { active: false, samples: [] };
+  return ExternalHeartRate.getWorkoutCapture();
+}
+
+export async function finishExternalHeartRateWorkoutCapture() {
+  if (!canUseNativeExternalHeartRate()) return { active: false, samples: [] };
+  return ExternalHeartRate.finishWorkoutCapture();
+}

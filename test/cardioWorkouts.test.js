@@ -3,9 +3,11 @@ import test from "node:test";
 import {
   CARDIO_WORKOUT_FORMATS,
   createCardioWorkoutExport,
+  deriveCardioPaceAndSpeed,
   calculateCardioWorkoutDuration,
   createCardioCompletionDefaults,
   createCardioWorkoutLog,
+  estimateCardioCalories,
   getCardioWorkoutExportFilename,
   getLatestBodyWeightMeasurement,
   createCardioWorkoutSegments,
@@ -528,6 +530,8 @@ test("snapshots a template when recording a completed cardio workout", () => {
   assert.deepEqual(log.exercise, { name: "Treadmill" });
   assert.equal(log.notes, "Felt good");
   assert.deepEqual(log.results, {
+    averagePaceSecondsPerMile: 560,
+    averageSpeedMetersPerSecond: 2.8738285714285716,
     distanceMeters: 4828.032,
     durationSeconds: 1680,
   });
@@ -736,6 +740,18 @@ test("adds the latest available body-weight measurement to a cardio export", () 
   });
 });
 
+test("estimates cardio calories from current body weight and workout inputs", () => {
+  const estimate = estimateCardioCalories({
+    averageSpeedMetersPerSecond: 1.4,
+    bodyWeightEntries: [{ date: "2026-12-01", unit: "lb", weight: 180 }],
+    durationSeconds: 1800,
+    exercise: { name: "Treadmill Walk" },
+  });
+
+  assert.equal(estimate.method, "walking speed and body weight");
+  assert.ok(estimate.kilocalories > 100);
+});
+
 test("persists cardio summary metrics in canonical units and creates phase segments", () => {
   const prescription = normalizeCardioPrescription({
     format: CARDIO_WORKOUT_FORMATS.hiit,
@@ -788,6 +804,32 @@ test("persists cardio summary metrics in canonical units and creates phase segme
 
 test("omits empty optional completion values", () => {
   assert.deepEqual(normalizeCardioResults({ durationMinutes: "" }), {});
+});
+
+test("derives average treadmill pace from the recorded distance and elapsed time", () => {
+  assert.deepEqual(
+    deriveCardioPaceAndSpeed({
+      distanceMeters: 3218.688,
+      durationSeconds: 1200,
+    }),
+    {
+      averagePaceSecondsPerMile: 600,
+      averageSpeedMetersPerSecond: 2.68224,
+    }
+  );
+
+  assert.deepEqual(
+    normalizeCardioResults({
+      distanceMiles: "2",
+      durationMinutes: "20",
+    }),
+    {
+      averagePaceSecondsPerMile: 600,
+      averageSpeedMetersPerSecond: 2.68224,
+      distanceMeters: 3218.688,
+      durationSeconds: 1200,
+    }
+  );
 });
 
 test("excludes passive Rest from the default moving duration", () => {

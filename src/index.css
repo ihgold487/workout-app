@@ -423,6 +423,15 @@ h2 {
   margin-bottom: 10px;
 }
 
+.cardio-companion-home__outdoor-action {
+  align-items: center;
+  display: inline-flex;
+  gap: 8px;
+  justify-content: center;
+  margin-bottom: 10px;
+  width: 100%;
+}
+
 .cardio-companion-settings__status {
   color: var(--text-muted);
   font-size: 12px;
@@ -690,6 +699,36 @@ button.cardio-companion-sync-indicator:disabled {
   color: var(--accent);
 }
 
+.outdoor-workout-flow__split-picker {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+}
+
+.outdoor-workout-flow__split-picker > span {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.outdoor-workout-flow__split-picker > div {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.outdoor-workout-flow__split-picker button {
+  background: var(--surface-muted);
+  font-size: 12px;
+  min-height: 36px;
+  padding: 6px 10px;
+}
+
+.outdoor-workout-flow__split-picker button.is-selected {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-raised));
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .outdoor-workout-flow__start-button,
 .outdoor-workout-flow__finish {
   background: var(--accent);
@@ -706,7 +745,7 @@ button.cardio-companion-sync-indicator:disabled {
 .outdoor-workout-flow__metrics {
   display: grid;
   gap: 8px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .outdoor-workout-flow__metrics > span {
@@ -762,6 +801,38 @@ button.cardio-companion-sync-indicator:disabled {
   min-height: 210px;
   overflow: hidden;
   width: 100%;
+}
+
+.outdoor-splits {
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+}
+
+.outdoor-splits > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.outdoor-splits span {
+  align-items: center;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: inline-flex;
+  font-size: 13px;
+  gap: 6px;
+  padding: 7px 9px;
+}
+
+.outdoor-splits em {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  text-transform: uppercase;
 }
 
 /* The 375–390 pt iPhone widths need a compact control layout, while the

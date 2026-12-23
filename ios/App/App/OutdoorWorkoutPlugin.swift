@@ -145,8 +145,19 @@ public class OutdoorWorkoutPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManage
             }
 
             let followsUser = call.getBool("followsUser", false)
+            let interactive = call.getBool("interactive", true)
+            if followsUser && self.locationManager.authorizationStatus == .notDetermined {
+                // The pre-start map is intended to show the user's actual
+                // position. Request while-in-use access here instead of
+                // waiting until Start, so a first-use map is not blank.
+                self.locationManager.requestWhenInUseAuthorization()
+            }
             mapView.showsUserLocation = followsUser
             mapView.userTrackingMode = followsUser ? .follow : .none
+            mapView.isPitchEnabled = interactive
+            mapView.isRotateEnabled = interactive
+            mapView.isScrollEnabled = interactive
+            mapView.isZoomEnabled = interactive
             self.applyMapFrame(from: call)
             call.resolve(["visible": true])
         }

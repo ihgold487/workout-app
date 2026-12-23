@@ -24,6 +24,7 @@ import {
   createCardioWorkoutExport,
   createCardioExerciseSnapshot,
   createCardioWorkoutLog,
+  estimateCardioCalories,
   getActualCardioMovingDurationSeconds,
   getCardioExercises,
   getCardioWorkoutExportFilename,
@@ -39,6 +40,7 @@ import {
   metersToFeet,
   metersPerSecondToMph,
   metersToMiles,
+  normalizeCardioResults,
   normalizeCardioPrescription,
   secondsToMinutes,
 } from "../utils/cardioWorkouts";
@@ -135,6 +137,12 @@ function formatWorkoutTimer(seconds) {
   return hours > 0
     ? `${hours}:${paddedMinutes}:${paddedSeconds}`
     : `${paddedMinutes}:${paddedSeconds}`;
+}
+
+function formatPacePerMile(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  if (!total) return null;
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")} /mi`;
 }
 
 function formatCurrentCardioActivity(phase, targetMode) {
@@ -2334,6 +2342,7 @@ function CardioWorkoutTemplateView({ companionMode, onEdit, onStart, template })
 }
 
 function CardioWorkoutSession({
+  bodyWeightEntries = [],
   companionMode,
   onActiveChange,
   onComplete,
@@ -3094,9 +3103,31 @@ function CardioWorkoutSession({
       }
     }
 
+    const normalizedResults = normalizeCardioResults(results);
+    const durationSecondsForCalories = hasManualDurationOverride
+      ? normalizedResults.durationSeconds
+      : getActualElapsedTimerSeconds();
+    const calorieEstimate = results.caloriesKilocalories
+      ? null
+      : estimateCardioCalories({
+        averageSpeedMetersPerSecond: normalizedResults.averageSpeedMetersPerSecond,
+        bodyWeightEntries,
+        durationSeconds: durationSecondsForCalories,
+        exercise: template.exercise,
+        powerWatts: normalizedResults.powerWatts,
+      });
+    const resultsForSave = calorieEstimate
+      ? {
+          ...results,
+          caloriesEstimated: true,
+          calorieEstimateMethod: calorieEstimate.method,
+          caloriesKilocalories: calorieEstimate.kilocalories,
+        }
+      : results;
+
     await onComplete?.(createCardioWorkoutLog(
       template,
-      results,
+      resultsForSave,
       notes,
       startedAt,
       hasManualDurationOverride
@@ -4049,6 +4080,15 @@ export function CompletedCardioWorkoutSheet({
         ? `${metersPerSecondToMph(results.averageSpeedMetersPerSecond)} mph`
         : null,
     ],
+    ["Average pace", formatPacePerMile(results.averagePaceSecondsPerMile)],
+    [
+      "Splits",
+      Array.isArray(results.splits) && results.splits.length > 0
+        ? results.splits.map((split) => (
+          `${split.distanceMiles === 0.5 ? "½ mi" : "1 mi"} ${split.splitNumber}: ${formatPacePerMile(split.paceSecondsPerMile)}`
+        )).join(" · ")
+        : null,
+    ],
     [
       "Maximum speed",
       results.maxSpeedMetersPerSecond
@@ -4065,7 +4105,8 @@ export function CompletedCardioWorkoutSheet({
     ["Cadence", results.cadenceRpm ? `${results.cadenceRpm} RPM` : null],
     ["Incline / grade", results.gradePercent != null ? `${results.gradePercent}%` : null],
     ["Resistance", results.resistance != null ? String(results.resistance) : null],
-    ["Calories", results.caloriesKilocalories ? `${results.caloriesKilocalories} cal` : null],
+    [results.caloriesEstimated ? "Estimated calories" : "Calories", results.caloriesKilocalories ? `${results.caloriesKilocalories} cal` : null],
+    ["Calorie basis", results.caloriesEstimated ? results.calorieEstimateMethod : null],
     [
       "Elevation gained",
       results.elevationGainMeters != null

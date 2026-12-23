@@ -190,6 +190,7 @@ import {
   queueCardioCompanionLog,
   queueCardioCompanionLogDeletion,
 } from "./storage/cardioCompanionOutbox";
+import { describeCardioCloudUploadFailure } from "./utils/cardioCloudPersistence";
 
 // STORAGE VERSION
 const STORAGE_VERSION = 13;
@@ -6649,6 +6650,43 @@ export default function App() {
     });
   }
 
+  function commitCompletedCardioLog(log, { updateTemplateCompletion = false } = {}) {
+    const previousData =
+      currentWorkoutDataRef.current || getCurrentWorkoutData();
+    const cardioWorkoutHistory = [
+      log,
+      ...(previousData.cardioWorkoutHistory || []).filter(
+        (item) => String(item?.id) !== String(log.id)
+      ),
+    ];
+    const cardioWorkoutTemplates = updateTemplateCompletion
+      ? (previousData.cardioWorkoutTemplates || []).map((template) =>
+          String(template.id) === String(log.templateId)
+            ? { ...template, lastCompletedAt: log.completedAt }
+            : template
+        )
+      : previousData.cardioWorkoutTemplates;
+    const data = {
+      ...previousData,
+      cardioWorkoutHistory,
+      cardioWorkoutTemplates,
+      ownerUserId: localOwnerUserId,
+    };
+
+    // The outbox protects the cloud write. Persist the completed log here as
+    // well, before transitioning the UI, so an iOS suspension cannot leave a
+    // just-finished outdoor or template workout visible only in React state.
+    currentWorkoutDataRef.current = data;
+    localDataRevisionRef.current += 1;
+    saveLocalWorkoutDataImmediately(data).catch((error) => {
+      console.error("Failed to persist completed cardio workout immediately:", error);
+    });
+    setCardioWorkoutHistory(cardioWorkoutHistory);
+    if (updateTemplateCompletion) {
+      setCardioWorkoutTemplates(cardioWorkoutTemplates);
+    }
+  }
+
   function getLastTrainingPrescription(weeklyPrescriptions, durationWeeks) {
     return [...(weeklyPrescriptions || [])]
       .filter(
@@ -7170,6 +7208,9 @@ export default function App() {
 
   async function downloadNormalizedWorkoutData(data, session, dirtyDomains = []) {
     const dirtyDomainSet = new Set(dirtyDomains);
+    const pendingCardioLogCount = await getCardioCompanionOutboxCount(
+      session.user.id
+    );
 
     if (session.user.email === APP_OWNER_EMAIL) {
       try {
@@ -7191,6 +7232,10 @@ export default function App() {
       session,
       {
         keepLocalOnly: dirtyDomainSet.has("cardio"),
+        // A pull must never erase a locally completed cardio workout while
+        // its append-only upload remains queued (for example, offline or
+        // after a server-side validation failure).
+        preserveLocalHistory: pendingCardioLogCount > 0,
       }
     );
     const workoutData = await downloadWorkouts(
@@ -7524,7 +7569,9 @@ export default function App() {
     if (pendingLogCount > 0) {
       const flushResult = await flushCardioCompanionOutbox(session.user.id, session);
       if (flushResult.failed.length > 0) {
-        const firstFailure = flushResult.failed[0]?.message;
+        const firstFailure = describeCardioCloudUploadFailure(
+          flushResult.failed[0]?.message
+        );
         throw new Error(
           `${flushResult.failed.length} completed cardio workout${
             flushResult.failed.length === 1 ? "" : "s"
@@ -7542,7 +7589,12 @@ export default function App() {
       data.cardioWorkoutTemplates,
       data.cardioWorkoutHistory,
       session,
-      { preserveLocalHistory: isCompanion }
+      {
+        // This route is used for the durable append-only log outbox in both
+        // the Companion and the full app. Retain local-only records unless a
+        // cloud deletion tombstone explicitly removes them.
+        preserveLocalHistory: true,
+      }
     );
 
     if (localDataRevisionRef.current !== syncStartRevision) {
@@ -15120,11 +15172,38 @@ export default function App() {
   if (outdoorWorkoutOpen) {
     return renderAppShell(
       <OutdoorWorkoutFlow
+        bodyWeightEntries={localBodyWeightEntries}
         onCancel={() => setOutdoorWorkoutOpen(false)}
         onComplete={async (log) => {
-          setCardioWorkoutHistory((currentHistory) => [log, ...currentHistory]);
+          const cardioUserId = authSessionRef.current?.user?.id || null;
+          let queuedForCardioSync = false;
+
+          if (cardioUserId) {
+            try {
+              // Outdoor activities use the same durable, append-only cardio
+              // outbox as template workouts. Queue before changing screens so
+              // a cloud refresh can never race ahead of this completion.
+              await queueCardioCompanionLog(cardioUserId, log);
+              queuedForCardioSync = true;
+            } catch (error) {
+              console.error("Failed to queue completed outdoor workout:", error);
+              setSyncStatus(
+                "Outdoor workout is saved locally, but its cloud queue could not be prepared. Keep this app installed and try a refresh later."
+              );
+            }
+          }
+
+          commitCompletedCardioLog(log);
           setOutdoorWorkoutOpen(false);
-          if (authSessionRef.current?.user?.id) {
+
+          if (!cardioUserId) {
+            setSyncStatus(
+              "Outdoor workout is saved on this iPhone. Sign in before it can be backed up to the cloud."
+            );
+            return;
+          }
+
+          if (queuedForCardioSync) {
             window.setTimeout(() => {
               runAutomaticNormalizedSync("outdoor workout completion");
             }, 0);
@@ -15139,6 +15218,7 @@ export default function App() {
   if (selectedCardioWorkoutTemplate) {
     return renderAppShell(
       <CardioWorkoutDetail
+        bodyWeightEntries={localBodyWeightEntries}
         companionMode={cardioCompanionMode}
         history={cardioWorkoutHistory}
         onComplete={async (log) => {
@@ -15160,14 +15240,7 @@ export default function App() {
           }
 
           setCardioWorkoutActive(false);
-          setCardioWorkoutHistory((currentHistory) => [log, ...currentHistory]);
-          setCardioWorkoutTemplates((currentTemplates) =>
-            currentTemplates.map((template) =>
-              String(template.id) === String(log.templateId)
-                ? { ...template, lastCompletedAt: log.completedAt }
-                : template
-            )
-          );
+          commitCompletedCardioLog(log, { updateTemplateCompletion: true });
           setSelectedCardioWorkoutTemplateId(null);
 
           if (!cardioUserId) {
@@ -15439,6 +15512,7 @@ export default function App() {
         onOpenHistory={setSelectedCardioWorkoutHistoryTemplateId}
         onRefreshCardio={() => runAutomaticNormalizedSync("manual")}
         onOpenWorkout={setSelectedCardioWorkoutTemplateId}
+        onRecordOutdoorActivity={() => setOutdoorWorkoutOpen(true)}
         refreshing={syncLoading}
         syncStatus={syncStatus}
         templates={cardioWorkoutTemplates}

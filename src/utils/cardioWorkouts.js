@@ -650,13 +650,48 @@ export function roundCardioDurationSeconds(value) {
   return Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds) : null;
 }
 
-export function normalizeCardioResults(values = {}) {
+export function deriveCardioPaceAndSpeed({
+  averageSpeedMetersPerSecond = null,
+  distanceMeters = null,
+  durationSeconds = null,
+  movingDurationSeconds = null,
+} = {}) {
+  const distance = optionalPositiveNumber(distanceMeters);
+  const elapsedSeconds = optionalPositiveNumber(
+    movingDurationSeconds ?? durationSeconds
+  );
+  const reportedSpeed = optionalPositiveNumber(averageSpeedMetersPerSecond);
+  const derivedSpeed =
+    distance != null && elapsedSeconds != null ? distance / elapsedSeconds : null;
+  const averageSpeed = reportedSpeed ?? derivedSpeed;
+  const averagePaceSecondsPerMile =
+    averageSpeed != null ? Math.round(1609.344 / averageSpeed) : null;
+
   return compactObject({
+    averagePaceSecondsPerMile,
+    averageSpeedMetersPerSecond: averageSpeed,
+  });
+}
+
+export function normalizeCardioResults(values = {}) {
+  const distanceMeters = milesToMeters(values.distanceMiles);
+  const durationSeconds = minutesToSeconds(values.durationMinutes);
+  const movingDurationSeconds = minutesToSeconds(values.movingDurationMinutes);
+  const paceAndSpeed = deriveCardioPaceAndSpeed({
     averageSpeedMetersPerSecond: mphToMetersPerSecond(values.averageSpeedMph),
+    distanceMeters,
+    durationSeconds,
+    movingDurationSeconds,
+  });
+
+  return compactObject({
+    ...paceAndSpeed,
     caloriesKilocalories: optionalNonNegativeNumber(values.caloriesKilocalories),
+    caloriesEstimated: values.caloriesEstimated === true || null,
+    calorieEstimateMethod: optionalText(values.calorieEstimateMethod),
     cadenceRpm: optionalNonNegativeNumber(values.cadenceRpm),
-    distanceMeters: milesToMeters(values.distanceMiles),
-    durationSeconds: minutesToSeconds(values.durationMinutes),
+    distanceMeters,
+    durationSeconds,
     elevationGainMeters: feetToMeters(values.elevationGainFeet),
     elevationLossMeters: feetToMeters(values.elevationLossFeet),
     gradePercent: optionalNonNegativeNumber(values.gradePercent),
@@ -665,7 +700,7 @@ export function normalizeCardioResults(values = {}) {
     minimumMovingSpeedMetersPerSecond: mphToMetersPerSecond(
       values.minimumMovingSpeedMph
     ),
-    movingDurationSeconds: minutesToSeconds(values.movingDurationMinutes),
+    movingDurationSeconds,
     powerWatts: optionalNonNegativeNumber(values.powerWatts),
     resistance: optionalNonNegativeNumber(values.resistance),
   });
@@ -877,6 +912,57 @@ export function getLatestBodyWeightMeasurement(entries = []) {
   };
 }
 
+export function estimateCardioCalories({
+  activityType = "cardio",
+  averageSpeedMetersPerSecond = null,
+  bodyWeightEntries = [],
+  durationSeconds = null,
+  exercise = {},
+  powerWatts = null,
+} = {}) {
+  const measurement = getLatestBodyWeightMeasurement(bodyWeightEntries);
+  const durationMinutes = Number(durationSeconds) / 60;
+  if (!measurement || !Number.isFinite(durationMinutes) || durationMinutes <= 0) return null;
+
+  const bodyWeightKilograms = measurement.unit === "kg"
+    ? measurement.value
+    : measurement.value * 0.45359237;
+  if (!Number.isFinite(bodyWeightKilograms) || bodyWeightKilograms <= 0) return null;
+
+  const exerciseName = `${exercise?.name || ""} ${exercise?.equipment || ""}`.toLowerCase();
+  const speedMph = Number(averageSpeedMetersPerSecond) * 2.2369362920544;
+  const watts = Number(powerWatts);
+  let metabolicEquivalent;
+  let method;
+
+  if (activityType === "walk" || exerciseName.includes("walk")) {
+    metabolicEquivalent = speedMph >= 4.5 ? 5 : speedMph >= 3.5 ? 4.3 : speedMph >= 2.5 ? 3.5 : 2.8;
+    method = "walking speed and body weight";
+  } else if (activityType === "run" || exerciseName.includes("run")) {
+    metabolicEquivalent = speedMph >= 7 ? 11.5 : speedMph >= 6 ? 9.8 : speedMph >= 5 ? 8.3 : 6;
+    method = "running speed and body weight";
+  } else if (exerciseName.includes("bike") || exerciseName.includes("cycle")) {
+    metabolicEquivalent = Number.isFinite(watts) && watts > 0
+      ? Math.max(4, 2.5 + watts / 25)
+      : 5.5;
+    method = Number.isFinite(watts) && watts > 0
+      ? "cycling power and body weight"
+      : "cycling estimate and body weight";
+  } else if (exerciseName.includes("treadmill") || Number.isFinite(speedMph) && speedMph > 0) {
+    metabolicEquivalent = speedMph >= 6 ? 9.8 : speedMph >= 4.5 ? 6 : speedMph >= 3 ? 3.8 : 3;
+    method = "machine speed and body weight";
+  } else {
+    metabolicEquivalent = 5;
+    method = "general cardio estimate and body weight";
+  }
+
+  return {
+    kilocalories: Math.round(metabolicEquivalent * 3.5 * bodyWeightKilograms / 200 * durationMinutes),
+    metabolicEquivalent: Math.round(metabolicEquivalent * 10) / 10,
+    method,
+  };
+}
+
 export function createCardioWorkoutExport(
   workout,
   exportedAt = new Date(),
@@ -1003,6 +1089,18 @@ export function createCardioWorkoutLog(
     };
   }
   const normalizedFeedback = normalizeCardioSubjectiveFeedback(subjectiveFeedback || {});
+  const completedDurationSeconds =
+    recordedTimerDuration ?? normalizedResults.durationSeconds ?? null;
+  const completedMovingDurationSeconds =
+    hasActualPhaseTiming && !movingDurationIsUserConfirmed
+      ? actualMovingDuration
+      : normalizedResults.movingDurationSeconds ?? null;
+  const paceAndSpeed = deriveCardioPaceAndSpeed({
+    averageSpeedMetersPerSecond: normalizedResults.averageSpeedMetersPerSecond,
+    distanceMeters: normalizedResults.distanceMeters,
+    durationSeconds: completedDurationSeconds,
+    movingDurationSeconds: completedMovingDurationSeconds,
+  });
 
   return {
     completedAt,
@@ -1015,6 +1113,7 @@ export function createCardioWorkoutLog(
     prescribedStageSchedule,
     results: {
       ...normalizedResults,
+      ...paceAndSpeed,
       ...(recordedTimerDuration != null
         ? { durationSeconds: recordedTimerDuration }
         : {}),
