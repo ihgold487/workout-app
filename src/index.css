@@ -423,13 +423,52 @@ h2 {
   margin-bottom: 10px;
 }
 
-.cardio-companion-home__outdoor-action {
+.outdoor-record-action {
   align-items: center;
-  display: inline-flex;
-  gap: 8px;
-  justify-content: center;
+  column-gap: 6px;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 26px;
+  justify-content: start;
   margin-bottom: 10px;
+  min-height: 46px;
+  padding-inline: 14px;
+  text-align: center;
+  width: min(100%, 330px);
+}
+
+.outdoor-record-action > span {
+  min-width: 0;
+}
+
+.outdoor-record-action > svg,
+.outdoor-record-action > img {
+  height: 26px;
+  object-fit: contain;
+  width: 26px;
+}
+
+.outdoor-record-action > svg {
+  height: 20px;
+  justify-self: center;
+  width: 20px;
+}
+
+.home-cardio-workouts-placement {
+  box-sizing: border-box;
+  padding-inline: 20px;
   width: 100%;
+}
+
+.home-outdoor-record-entry {
+  box-sizing: border-box;
+  display: flex;
+  justify-content: center;
+  padding: 4px 20px 24px;
+  width: 100%;
+}
+
+.home-outdoor-record-entry .outdoor-record-action {
+  margin-bottom: 0;
 }
 
 .cardio-companion-settings__status {

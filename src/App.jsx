@@ -32,6 +32,7 @@ import {
   Eye,
   History,
   Home,
+  MapPin,
   MoreHorizontal,
   Pencil,
   Play,
@@ -80,6 +81,7 @@ import {
   CardioWorkoutHistory,
 } from "./components/CardioWorkoutFlow";
 import OutdoorWorkoutFlow from "./components/OutdoorWorkoutFlow";
+import outdoorActivityIcon from "./assets/cardio-phase-icons/OutdoorActivityButton.png";
 import {
   AppPageHeader,
   AppSectionCard,
@@ -15740,14 +15742,6 @@ export default function App() {
 
       {cardioWorkoutsExpanded && (
         <>
-          <button
-            className="app-secondary-action"
-            onClick={() => setOutdoorWorkoutOpen(true)}
-            style={{ marginBottom: "10px", width: "100%" }}
-            type="button"
-          >
-            Record outdoor walk or run
-          </button>
           <div
             style={{
               alignItems: "center",
@@ -16415,7 +16409,18 @@ export default function App() {
         </>
       )}
       </div>
-      <div ref={setCardioWorkoutsPlacement} />
+      <div className="home-cardio-workouts-placement" ref={setCardioWorkoutsPlacement} />
+      <div className="home-outdoor-record-entry">
+        <button
+          className="app-primary-action outdoor-record-action"
+          onClick={() => setOutdoorWorkoutOpen(true)}
+          type="button"
+        >
+          <img alt="" aria-hidden="true" className="outdoor-record-action__activity-icon" src={outdoorActivityIcon} />
+          <span>Record outdoor walk or run</span>
+          <MapPin aria-hidden="true" size={20} />
+        </button>
+      </div>
       {selectedHistory && (
         <CompletedWorkoutSheet
           bodyWeightEntries={localBodyWeightEntries}

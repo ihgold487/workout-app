@@ -1,4 +1,5 @@
 import { History, MapPin } from "lucide-react";
+import outdoorActivityIcon from "../assets/cardio-phase-icons/OutdoorActivityButton.png";
 import WorkoutCalendar from "./WorkoutCalendar";
 import {
   AppPageHeader,
@@ -69,11 +70,13 @@ export default function CardioCompanionHome({
           }
         />
         <button
-          className="app-secondary-action cardio-companion-home__outdoor-action"
+          className="app-primary-action outdoor-record-action"
           onClick={onRecordOutdoorActivity}
           type="button"
         >
-          <MapPin size={18} /> Record outdoor walk or run
+          <img alt="" aria-hidden="true" className="outdoor-record-action__activity-icon" src={outdoorActivityIcon} />
+          <span>Record outdoor walk or run</span>
+          <MapPin aria-hidden="true" size={20} />
         </button>
         {sortedTemplates.length === 0 ? (
           <div className="home-today-card__empty">
