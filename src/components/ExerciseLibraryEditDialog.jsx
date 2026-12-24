@@ -7,6 +7,14 @@ import {
   getBenchmarkFamilyKeyForExercise,
   isExerciseBenchmark,
 } from "../utils/exerciseBenchmark";
+import {
+  getAvailableMinimumWeightIncrements,
+  getExerciseWeightIncrement,
+} from "../utils/weightIncrement";
+import {
+  EXERCISE_MODALITIES,
+  getExerciseModalities,
+} from "../utils/exerciseModalities";
 
 const MUSCLE_GROUPS = [
   "Abs", "Obliques", "Biceps", "Calves", "Chest", "Forearms",
@@ -28,9 +36,11 @@ function createDraft(exercise) {
     equipment: Array.isArray(exercise?.equipment)
       ? exercise.equipment[0] || ""
       : exercise?.equipment || "",
+    minimumWeightIncrement: String(getExerciseWeightIncrement(exercise)),
     name: exercise?.name || "",
     primaryMuscle: muscles[0] || "Other",
     secondaryMuscles: muscles.slice(1),
+    trainingModalities: getExerciseModalities(exercise),
   };
 }
 
@@ -48,9 +58,11 @@ function exerciseFromDraft(draft, exercise) {
         : Number(draft.bodyweightLoadPercent),
     description,
     equipment: draft.equipment ? [draft.equipment] : [],
+    minimumWeightIncrement: Number(draft.minimumWeightIncrement) || undefined,
     muscles: [draft.primaryMuscle, ...draft.secondaryMuscles].filter(Boolean),
     name: draft.name.trim(),
     note: exercise.builtin ? "" : description,
+    trainingModalities: getExerciseModalities(draft),
   };
 }
 
@@ -60,6 +72,7 @@ export default function ExerciseLibraryEditDialog({
   exerciseLibrary,
   onCancel,
   onSaved,
+  plateInventory = {},
   session,
   setExerciseLibrary,
 }) {
@@ -67,6 +80,13 @@ export default function ExerciseLibraryEditDialog({
   const [status, setStatus] = useState("");
   const availableSecondaryMuscles = MUSCLE_GROUPS.filter(
     (muscle) => muscle !== draft.primaryMuscle
+  );
+  const minimumWeightIncrementOptions = getAvailableMinimumWeightIncrements(
+    {
+      equipment: draft.equipment ? [draft.equipment] : [],
+      minimumWeightIncrement: draft.minimumWeightIncrement,
+    },
+    plateInventory
   );
 
   async function save() {
@@ -151,6 +171,21 @@ export default function ExerciseLibraryEditDialog({
             ))}
           </select>
           <label style={{ display: "grid", gap: "4px" }}>
+            <strong style={{ fontSize: "12px" }}>Minimum increment</strong>
+            <select
+              aria-label="Minimum increment"
+              onChange={(event) => setDraft({
+                ...draft,
+                minimumWeightIncrement: event.target.value,
+              })}
+              value={draft.minimumWeightIncrement}
+            >
+              {minimumWeightIncrementOptions.map((value) => (
+                <option key={value} value={String(value)}>{value} lb</option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: "grid", gap: "4px" }}>
             <strong style={{ fontSize: "12px" }}>Benchmark</strong>
             <select
               onChange={(event) => setDraft({
@@ -196,6 +231,29 @@ export default function ExerciseLibraryEditDialog({
               ))}
             </select>
           </label>
+          <fieldset style={{ border: "1px solid var(--border)", borderRadius: "8px", display: "grid", gap: "6px", margin: 0, padding: "8px 10px" }}>
+            <legend style={{ fontSize: "12px", fontWeight: "bold" }}>Training modalities</legend>
+            {EXERCISE_MODALITIES.map((modality) => {
+              const selected = draft.trainingModalities.includes(modality.key);
+
+              return (
+                <label key={modality.key} style={{ alignItems: "center", display: "flex", gap: "7px" }}>
+                  <input
+                    checked={selected}
+                    disabled={selected && draft.trainingModalities.length === 1}
+                    onChange={() => setDraft({
+                      ...draft,
+                      trainingModalities: selected
+                        ? draft.trainingModalities.filter((key) => key !== modality.key)
+                        : [...draft.trainingModalities, modality.key],
+                    })}
+                    type="checkbox"
+                  />
+                  {modality.label}
+                </label>
+              );
+            })}
+          </fieldset>
           <label style={{ display: "grid", gap: "4px" }}>
             <strong style={{ fontSize: "12px" }}>
               {exercise.builtin ? "Shared description" : "Description"}

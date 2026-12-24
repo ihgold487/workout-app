@@ -12571,15 +12571,22 @@ export default function SessionView({
 
                     return {
                       ...exercise,
+                      bodyweightLoadPercent: savedExercise.bodyweightLoadPercent,
+                      equipment: savedExercise.equipment,
+                      imageAlt: savedExercise.imageAlt,
+                      imageUrl: savedExercise.imageUrl,
+                      minimumWeightIncrement: savedExercise.minimumWeightIncrement,
                       muscles: savedExercise.muscles,
                       primaryMuscle: savedExercise.muscles?.[0] || "",
                       secondaryMuscles: savedExercise.muscles?.slice(1) || [],
+                      trainingModalities: savedExercise.trainingModalities,
                     };
                   }),
                 }));
                 setDetailExercise(savedExercise);
                 setLibraryEditingExercise(null);
               }}
+              plateInventory={plateInventory}
               session={authSession}
               setExerciseLibrary={setExerciseLibrary}
             />
