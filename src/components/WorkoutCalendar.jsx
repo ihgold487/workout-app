@@ -20,6 +20,7 @@ import BodyWeightSheet from "./BodyWeightSheet";
 import { CompletedCardioWorkoutSheet } from "./CardioWorkoutFlow";
 import ExerciseDetailDialog from "./ExerciseDetailDialog";
 import ExerciseThumbnail from "./ExerciseThumbnail";
+import ScrollableMonthCalendar from "./ScrollableMonthCalendar";
 import WeightPickerModal from "./WeightPickerModal";
 import {
   deleteBodyWeightEntry,
@@ -1536,8 +1537,6 @@ export default function WorkoutCalendar({
   templates = [],
 }) {
   const [expanded, setExpanded] = useState(false);
-
-  const [displayedMonth, setDisplayedMonth] = useState(new Date());
   const [localBodyWeightEntries, setLocalBodyWeightEntries] =
     useState(bodyWeightEntries);
   const [selectedDate, setSelectedDate] = useState(null);
@@ -1873,192 +1872,90 @@ export default function WorkoutCalendar({
         })}
       </div>
 
-      {expanded &&
-        (() => {
-          const firstDay = new Date(
-            displayedMonth.getFullYear(),
-            displayedMonth.getMonth(),
-            1
-          );
+      {expanded && (
+        <div
+          onClick={(event) => event.stopPropagation()}
+          style={{
+            borderTop: "1px solid var(--border)",
+            marginTop: "16px",
+            paddingTop: "12px",
+          }}
+        >
+          <ScrollableMonthCalendar
+            ariaLabel="Workout calendar months"
+            focusDate={selectedDate || today}
+            isOpen={expanded}
+            renderDay={(date, monthKey, index) => {
+              const summary = date ? getDateSummary(date) : null;
+              const selected =
+                date &&
+                selectedDate &&
+                selectedDate.toDateString() === date.toDateString();
 
-          const lastDay = new Date(
-            displayedMonth.getFullYear(),
-            displayedMonth.getMonth() + 1,
-            0
-          );
-
-          const startOffset = (firstDay.getDay() + 6) % 7;
-
-          const totalDays = lastDay.getDate();
-
-          const cells = [];
-
-          for (let i = 0; i < startOffset; i++) cells.push(null);
-
-          for (let day = 1; day <= totalDays; day++)
-            cells.push(
-              new Date(
-                displayedMonth.getFullYear(),
-                displayedMonth.getMonth(),
-                day
-              )
-            );
-
-          return (
-            <div
-              style={{
-                marginTop: "16px",
-                paddingTop: "12px",
-                borderTop: "1px solid var(--border)",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: "12px",
-                }}
-              >
+              return (
                 <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-
-                    setDisplayedMonth(
-                      new Date(
-                        displayedMonth.getFullYear(),
-                        displayedMonth.getMonth() - 1,
-                        1
-                      )
-                    );
+                  disabled={!date}
+                  key={`${monthKey}-${index}`}
+                  onClick={() => {
+                    if (date && summary.hasActivity) {
+                      setSelectedFood(null);
+                      setSelectedFoods(null);
+                      setSelectedWeight(null);
+                      setSelectedWorkout(null);
+                      setSelectedCardioWorkout(null);
+                      setSelectedDate(
+                        selectedDate &&
+                          selectedDate.toDateString() === date.toDateString()
+                          ? null
+                          : date
+                      );
+                    }
                   }}
-                >
-                  ←
-                </button>
-
-                <div
                   style={{
-                    fontWeight: "bold",
+                    alignItems: "center",
+                    background: selected ? "var(--text-h)" : "transparent",
+                    border:
+                      selected
+                        ? "2px solid var(--text-h)"
+                        : date && date.toDateString() === today.toDateString()
+                        ? "2px solid #1976d2"
+                        : "2px solid transparent",
+                    borderRadius: "8px",
+                    color: selected ? "var(--surface)" : "var(--text-h)",
+                    cursor: date && summary.hasActivity ? "pointer" : "default",
+                    display: "grid",
+                    font: "inherit",
+                    gap: "0",
+                    justifyItems: "center",
+                    minHeight: "42px",
+                    opacity: date ? 1 : 0,
+                    padding: "2px",
                   }}
+                  type="button"
                 >
-                  {displayedMonth.toLocaleDateString(undefined, {
-                    month: "long",
-                    year: "numeric",
-                  })}
-                </div>
-
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-
-                    setDisplayedMonth(
-                      new Date(
-                        displayedMonth.getFullYear(),
-                        displayedMonth.getMonth() + 1,
-                        1
-                      )
-                    );
-                  }}
-                >
-                  →
-                </button>
-              </div>
-
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(7,1fr)",
-                  gap: "6px",
-                  textAlign: "center",
-                }}
-              >
-                {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((day) => (
-                  <div
-                    key={day}
+                  <span
                     style={{
-                      fontSize: "12px",
-                      color: "var(--text-muted)",
-                      fontWeight: "bold",
+                      alignItems: "center",
+                      display: "flex",
+                      fontWeight: "normal",
+                      height: "24px",
+                      justifyContent: "center",
+                      width: "24px",
                     }}
                   >
-                    {day}
-                  </div>
-                ))}
-
-                {cells.map((date, i) => {
-                  const summary = date ? getDateSummary(date) : null;
-                  const selected =
-                    date &&
-                    selectedDate &&
-                    selectedDate.toDateString() === date.toDateString();
-
-                  return (
-                    <button
-                      key={i}
-                      onClick={(e) => {
-                        e.stopPropagation();
-
-                        if (date && summary.hasActivity) {
-                          setSelectedFood(null);
-                          setSelectedFoods(null);
-                          setSelectedWeight(null);
-                          setSelectedWorkout(null);
-                          setSelectedCardioWorkout(null);
-                          setSelectedDate(
-                            selectedDate &&
-                              selectedDate.toDateString() === date.toDateString()
-                              ? null
-                              : date
-                          );
-                        }
-                      }}
-                      style={{
-                        alignItems: "center",
-                        background: selected ? "var(--text-h)" : "transparent",
-                        border:
-                          selected
-                            ? "2px solid var(--text-h)"
-                            : date && date.toDateString() === today.toDateString()
-                            ? "2px solid #1976d2"
-                            : "2px solid transparent",
-                        borderRadius: "8px",
-                        color: selected ? "var(--surface)" : "var(--text-h)",
-                        cursor: date && summary.hasActivity ? "pointer" : "default",
-                        display: "grid",
-                        font: "inherit",
-                        gap: "0",
-                        justifyItems: "center",
-                        minHeight: "42px",
-                        padding: "2px",
-                      }}
-                      type="button"
-                    >
-                      <span
-                        style={{
-                          alignItems: "center",
-                          display: "flex",
-                          fontWeight: "normal",
-                          height: "24px",
-                          justifyContent: "center",
-                          width: "24px",
-                        }}
-                      >
-                        {date ? date.getDate() : ""}
-                      </span>
-                      {summary ? activityDots(summary) : <span style={{ height: "6px" }} />}
-                    </button>
-                  );
-                })}
-              </div>
+                    {date ? date.getDate() : ""}
+                  </span>
+                  {summary ? activityDots(summary) : <span style={{ height: "6px" }} />}
+                </button>
+              );
+            }}
+          />
 
               <button
                 onClick={(event) => {
                   const nextToday = new Date();
 
                   event.stopPropagation();
-                  setDisplayedMonth(
-                    new Date(nextToday.getFullYear(), nextToday.getMonth(), 1)
-                  );
                   setSelectedFood(null);
                   setSelectedFoods(null);
                   setSelectedWeight(null);
@@ -2219,9 +2116,8 @@ export default function WorkoutCalendar({
                   })()}
                 </div>
               )}
-            </div>
-          );
-        })()}
+        </div>
+      )}
 
       {selectedWeight && (
         <BodyWeightSheet

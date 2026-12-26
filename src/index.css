@@ -2386,6 +2386,42 @@ button.cardio-companion-sync-indicator:disabled {
   order: 1;
 }
 
+.scrollable-month-calendar {
+  height: 372px;
+  max-height: 70vh;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scroll-snap-type: y proximity;
+  scrollbar-gutter: stable;
+}
+
+.scrollable-month-calendar__month {
+  box-sizing: border-box;
+  min-height: 372px;
+  padding: 0 2px 12px;
+  scroll-snap-align: start;
+  scroll-snap-stop: normal;
+}
+
+.scrollable-month-calendar__heading {
+  display: block;
+  margin-bottom: 12px;
+  text-align: center;
+}
+
+.scrollable-month-calendar__grid {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+}
+
+.scrollable-month-calendar__weekday {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: bold;
+}
+
 .nutrition-view__macro-summary {
   order: 2;
 }

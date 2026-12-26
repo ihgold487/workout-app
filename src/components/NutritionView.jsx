@@ -39,6 +39,7 @@ import BloodPressureSheet from "./BloodPressureSheet";
 import WeightPickerModal from "./WeightPickerModal";
 import { AppPageHeader } from "./ui/AppSurface";
 import NutritionBowlIcon from "./ui/NutritionBowlIcon";
+import ScrollableMonthCalendar from "./ScrollableMonthCalendar";
 import {
   getNutritionOutbox,
   initializeNutritionPersistence,
@@ -3535,14 +3536,6 @@ function NutritionDateCalendar({
   const selectedDateObject = parseLocalDateKey(selectedDate);
   const today = new Date();
   const [expanded, setExpanded] = useState(false);
-  const [displayedMonth, setDisplayedMonth] = useState(
-    () =>
-      new Date(
-        selectedDateObject.getFullYear(),
-        selectedDateObject.getMonth(),
-        1
-      )
-  );
   const todayKey = getTodayKey();
   const selectedDateKey = selectedDate || todayKey;
   const entryDates = useMemo(
@@ -3594,30 +3587,6 @@ function NutritionDateCalendar({
 
     return date;
   });
-  const firstDay = new Date(
-    displayedMonth.getFullYear(),
-    displayedMonth.getMonth(),
-    1
-  );
-  const lastDay = new Date(
-    displayedMonth.getFullYear(),
-    displayedMonth.getMonth() + 1,
-    0
-  );
-  const startOffset = (firstDay.getDay() + 6) % 7;
-  const monthCells = [
-    ...Array.from({ length: startOffset }, () => null),
-    ...Array.from({ length: lastDay.getDate() }, (_, index) => {
-      const date = new Date(
-        displayedMonth.getFullYear(),
-        displayedMonth.getMonth(),
-        index + 1
-      );
-
-      return date;
-    }),
-  ];
-
   function selectDate(date) {
     onSelectDate(getLocalDateKey(date));
   }
@@ -3636,13 +3605,6 @@ function NutritionDateCalendar({
       <button
         aria-expanded={expanded}
         onClick={() => {
-          setDisplayedMonth(
-            new Date(
-              selectedDateObject.getFullYear(),
-              selectedDateObject.getMonth(),
-              1
-            )
-          );
           setExpanded((open) => !open);
         }}
         style={{
@@ -3761,76 +3723,18 @@ function NutritionDateCalendar({
             padding: "12px 10px 10px",
           }}
         >
-          <div
-            style={{
-              alignItems: "center",
-              display: "flex",
-              justifyContent: "space-between",
-            }}
-          >
-            <button
-              onClick={() =>
-                setDisplayedMonth(
-                  new Date(
-                    displayedMonth.getFullYear(),
-                    displayedMonth.getMonth() - 1,
-                    1
-                  )
-                )
-              }
-              type="button"
-            >
-              ←
-            </button>
-            <strong>
-              {displayedMonth.toLocaleDateString(undefined, {
-                month: "long",
-                year: "numeric",
-              })}
-            </strong>
-            <button
-              onClick={() =>
-                setDisplayedMonth(
-                  new Date(
-                    displayedMonth.getFullYear(),
-                    displayedMonth.getMonth() + 1,
-                    1
-                  )
-                )
-              }
-              type="button"
-            >
-              →
-            </button>
-          </div>
-          <div
-            style={{
-              display: "grid",
-              gap: "6px",
-              gridTemplateColumns: "repeat(7, 1fr)",
-              textAlign: "center",
-            }}
-          >
-            {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((day) => (
-              <div
-                key={day}
-                style={{
-                  color: "var(--text-muted)",
-                  fontSize: "12px",
-                  fontWeight: "bold",
-                }}
-              >
-                {day}
-              </div>
-            ))}
-            {monthCells.map((date, index) => {
+          <ScrollableMonthCalendar
+            ariaLabel="Nutrition calendar months"
+            focusDate={selectedDateObject}
+            isOpen={expanded}
+            renderDay={(date, monthKey, index) => {
               const dateKey = date ? getLocalDateKey(date) : "";
               const selected = dateKey === selectedDateKey;
               const isToday = dateKey === todayKey;
 
               return (
                 <button
-                  key={dateKey || `empty-${index}`}
+                  key={`${monthKey}-${index}`}
                   disabled={!date}
                   onClick={() => {
                     if (!date) {
@@ -3897,8 +3801,8 @@ function NutritionDateCalendar({
                   </span>
                 </button>
               );
-            })}
-          </div>
+            }}
+          />
           {(selectedBodyWeight ||
             selectedWaistCircumference ||
             selectedBloodPressureSessions.length > 0 ||
@@ -3995,9 +3899,6 @@ function NutritionDateCalendar({
             onClick={() => {
               const nextToday = new Date();
 
-              setDisplayedMonth(
-                new Date(nextToday.getFullYear(), nextToday.getMonth(), 1)
-              );
               selectDate(nextToday);
               setExpanded(false);
             }}
