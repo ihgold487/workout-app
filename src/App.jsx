@@ -15050,6 +15050,7 @@ export default function App() {
   if (showNutrition) {
     return renderAppShell(
       <NutritionView
+        onBodyWeightRequestConsumed={() => setWidgetBodyWeightRequest(0)}
         openBodyWeightRequest={widgetBodyWeightRequest}
         session={authSession}
       />,

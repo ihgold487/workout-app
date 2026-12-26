@@ -4244,7 +4244,11 @@ function includesCreatine(value) {
   return /\bcreatine\b/i.test(String(value || ""));
 }
 
-export default function NutritionView({ openBodyWeightRequest = 0, session = null }) {
+export default function NutritionView({
+  onBodyWeightRequestConsumed = null,
+  openBodyWeightRequest = 0,
+  session = null,
+}) {
   const signedInUserId = session?.user?.id || null;
   const nutritionStorageKey = useMemo(
     () => getNutritionLogStorageKey(signedInUserId),
@@ -4354,8 +4358,9 @@ export default function NutritionView({ openBodyWeightRequest = 0, session = nul
   useEffect(() => {
     if (openBodyWeightRequest) {
       setWeightSheetOpen(true);
+      onBodyWeightRequestConsumed?.();
     }
-  }, [openBodyWeightRequest]);
+  }, [onBodyWeightRequestConsumed, openBodyWeightRequest]);
   const [foodSearchQuery, setFoodSearchQuery] = useState("");
   const [foodSearchSource, setFoodSearchSource] = useState("fatsecret");
   const [foodAutocompleteSuggestions, setFoodAutocompleteSuggestions] = useState([]);
