@@ -770,8 +770,8 @@ function formatHistoryTimestamp(workout) {
 }
 
 const NUTRITION_LOG_KEY = "nutritionLogEntries";
-const NUTRITION_SYNC_DEBOUNCE_MS = 5 * 1000;
-const NUTRITION_SYNC_MAX_WAIT_MS = 30 * 1000;
+const NUTRITION_SYNC_DEBOUNCE_MS = 350;
+const NUTRITION_SYNC_MAX_WAIT_MS = 5 * 1000;
 
 function formatNutritionSyncFailure(failed = []) {
   const failure = failed[0];
@@ -6180,13 +6180,13 @@ export default function App() {
 
       window.clearTimeout(debounceTimeoutId);
       debounceTimeoutId = window.setTimeout(
-        () => runScheduledFlush("5 seconds without changes"),
+        () => runScheduledFlush("a brief checkpoint delay"),
         NUTRITION_SYNC_DEBOUNCE_MS
       );
 
       if (maximumWaitTimeoutId == null) {
         maximumWaitTimeoutId = window.setTimeout(
-          () => runScheduledFlush("the 30-second maximum wait"),
+          () => runScheduledFlush("the five-second maximum wait"),
           NUTRITION_SYNC_MAX_WAIT_MS
         );
       }
@@ -7434,11 +7434,20 @@ export default function App() {
       // A new completion already has authoritative local data. Its bounded
       // upload neither hydrates local state nor seeds plate inventory, so the
       // broad 19-request inventory scan would only delay the backup.
-      const cloudSummary = completionSyncScope
-        ? null
-        : await getNormalizedCloudSummary(session);
+      // After startup has established this user's cloud state, an ordinary
+      // checkpoint only needs to upload the queued domains. Repeating the
+      // broad inventory query here adds nineteen requests before every small
+      // change (such as one exercise note) without improving its safety.
+      // Keep the inventory query for startup/first-write hydration, where it
+      // still determines whether the local device must hydrate from cloud.
+      const hasHydratedCurrentUser =
+        automaticSyncHydratedUserRef.current === session.user.id;
+      const cloudSummary =
+        completionSyncScope || hasHydratedCurrentUser
+          ? null
+          : await getNormalizedCloudSummary(session);
       const shouldSeedPlateInventory =
-        !completionSyncScope &&
+        cloudSummary &&
         cloudSummary.plateInventory === 0 &&
         hasConfiguredPlateInventory(plateInventoryRef.current);
       const uploadDomains = forceUpload
@@ -7455,7 +7464,7 @@ export default function App() {
           ? [...new Set([...dirtyDomains, "plateInventory"])]
           : dirtyDomains;
       const shouldHydrateFirst =
-        !completionSyncScope &&
+        cloudSummary &&
         !hasLocalNormalizedUserData(data) &&
         hasNormalizedCloudData(cloudSummary) &&
         !shouldSeedPlateInventory;
