@@ -770,8 +770,8 @@ function formatHistoryTimestamp(workout) {
 }
 
 const NUTRITION_LOG_KEY = "nutritionLogEntries";
-const NUTRITION_SYNC_DEBOUNCE_MS = 90 * 1000;
-const NUTRITION_SYNC_MAX_WAIT_MS = 5 * 60 * 1000;
+const NUTRITION_SYNC_DEBOUNCE_MS = 5 * 1000;
+const NUTRITION_SYNC_MAX_WAIT_MS = 30 * 1000;
 
 function formatNutritionSyncFailure(failed = []) {
   const failure = failed[0];
@@ -6148,6 +6148,14 @@ export default function App() {
             )}`
           : `Nutrition auto sync complete after ${reason}.`
       );
+
+      // An edit can enter the outbox while a prior batch is uploading. The
+      // in-flight flush only acknowledges its original snapshot, so promptly
+      // schedule a follow-up for the newer item instead of leaving it queued
+      // until another nutrition edit or app lifecycle event occurs.
+      if (result.failed.length === 0 && result.remaining.length > 0) {
+        scheduleNutritionFlush();
+      }
     }
 
     function runScheduledFlush(reason) {
@@ -6172,13 +6180,13 @@ export default function App() {
 
       window.clearTimeout(debounceTimeoutId);
       debounceTimeoutId = window.setTimeout(
-        () => runScheduledFlush("90 seconds without changes"),
+        () => runScheduledFlush("5 seconds without changes"),
         NUTRITION_SYNC_DEBOUNCE_MS
       );
 
       if (maximumWaitTimeoutId == null) {
         maximumWaitTimeoutId = window.setTimeout(
-          () => runScheduledFlush("the five-minute maximum wait"),
+          () => runScheduledFlush("the 30-second maximum wait"),
           NUTRITION_SYNC_MAX_WAIT_MS
         );
       }
@@ -15379,6 +15387,9 @@ export default function App() {
             setSelectedHistoryList(null);
           }}
           onWorkoutDataCommitted={commitCompletedWorkoutData}
+          onWorkoutExited={() =>
+            requestSyncCheckpoint(["exercisePreferences"], "workout exit")
+          }
           onPlanCompletionNeeded={setPlanCompletionPrompt}
         />
       </>

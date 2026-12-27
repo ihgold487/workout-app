@@ -2562,6 +2562,10 @@ export default function TemplateView({
                           exercise={exercise}
                           exerciseDetail={exerciseDetail}
                           layout="templateCompact"
+                          note={
+                            exerciseMetadata?.[exercise.exerciseId || exercise.id]
+                              ?.note
+                          }
                           onExerciseClick={() => setDetailExercise(exerciseDetail)}
                           onSetClick={
                             isEditMode

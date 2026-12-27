@@ -1,6 +1,7 @@
 import { Link2, NotebookPen, Target, X } from "lucide-react";
 import ExerciseThumbnail from "./ExerciseThumbnail";
 import BenchmarkTrophy from "./BenchmarkTrophy";
+import ExerciseNoteText from "./ExerciseNoteText";
 import { isExerciseBenchmark } from "../utils/exerciseBenchmark";
 
 export function WorkoutExercisePreviewGroup({
@@ -190,6 +191,7 @@ export function WorkoutExercisePreviewRow({
           marginLeft: "28px",
           marginTop: "2px",
           textAlign: "left",
+          whiteSpace: "pre-wrap",
           width: "100%",
         }}
       >
@@ -201,7 +203,7 @@ export function WorkoutExercisePreviewRow({
               verticalAlign: "-2px",
             }}
           />
-          {exerciseNote}
+          <ExerciseNoteText note={exerciseNote} />
         </span>
 
         {onClearNote && (

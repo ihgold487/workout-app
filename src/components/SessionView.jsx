@@ -56,6 +56,7 @@ import ExerciseSetupDialog from "./ExerciseSetupDialog";
 import ExercisePickerSheet from "./ExercisePickerSheet";
 import ExerciseDetailDialog from "./ExerciseDetailDialog";
 import ExerciseLibraryEditDialog from "./ExerciseLibraryEditDialog";
+import ExerciseNoteText from "./ExerciseNoteText";
 import ExerciseThumbnail from "./ExerciseThumbnail";
 import BenchmarkTrophy from "./BenchmarkTrophy";
 import PlateLoadingCalculator, {
@@ -681,6 +682,84 @@ function RestTimerTick({ children, ...timer }) {
 
 function ExerciseNoteEditor({ disabled, initialNote, onCancel, onSave }) {
   const [draft, setDraft] = useState(initialNote);
+  const [hasSelection, setHasSelection] = useState(false);
+  const [selectedRange, setSelectedRange] = useState(null);
+  const textareaRef = useRef(null);
+
+  useEffect(() => {
+    function handleDocumentSelectionChange() {
+      const textarea = textareaRef.current;
+
+      if (!textarea || document.activeElement !== textarea) {
+        setHasSelection(false);
+        return;
+      }
+
+      const start = textarea.selectionStart;
+      const end = textarea.selectionEnd;
+      const hasTextSelection = end > start;
+
+      setHasSelection(hasTextSelection);
+
+      if (hasTextSelection) {
+        setSelectedRange({ end, start });
+      }
+    }
+
+    document.addEventListener("selectionchange", handleDocumentSelectionChange);
+
+    return () => {
+      document.removeEventListener(
+        "selectionchange",
+        handleDocumentSelectionChange
+      );
+    };
+  }, []);
+
+  function updateSelection() {
+    const textarea = textareaRef.current;
+    const start = textarea?.selectionStart || 0;
+    const end = textarea?.selectionEnd || 0;
+    const hasTextSelection = Boolean(textarea && end > start);
+
+    setHasSelection(hasTextSelection);
+
+    if (hasTextSelection) {
+      setSelectedRange({ end, start });
+    }
+  }
+
+  function applyFormat(marker) {
+    const textarea = textareaRef.current;
+
+    if (!textarea) {
+      return;
+    }
+
+    const start = selectedRange?.start;
+    const end = selectedRange?.end;
+
+    if (!Number.isInteger(start) || !Number.isInteger(end) || end <= start) {
+      return;
+    }
+
+    setDraft((currentDraft) =>
+      `${currentDraft.slice(0, start)}${marker}${currentDraft.slice(
+        start,
+        end
+      )}${marker}${currentDraft.slice(end)}`
+    );
+
+    requestAnimationFrame(() => {
+      textarea.focus();
+      textarea.setSelectionRange(start + marker.length, end + marker.length);
+      setSelectedRange({
+        end: end + marker.length,
+        start: start + marker.length,
+      });
+      setHasSelection(true);
+    });
+  }
 
   return (
     <div
@@ -694,8 +773,52 @@ function ExerciseNoteEditor({ disabled, initialNote, onCancel, onSave }) {
         width: "100%",
       }}
     >
+      <div
+        aria-label="Format selected note text"
+        style={{
+          alignItems: "center",
+          display: "flex",
+          gap: "6px",
+          gridColumn: "1 / -1",
+        }}
+      >
+        {[
+          { label: "Bold selected text", marker: "**", text: "B" },
+          { label: "Italicize selected text", marker: "_", text: "I" },
+          { label: "Underline selected text", marker: "++", text: "U" },
+        ].map(({ label, marker, text }) => (
+          <button
+            aria-label={label}
+            disabled={disabled || !hasSelection}
+            key={marker}
+            onClick={() => applyFormat(marker)}
+            onMouseDown={(event) => event.preventDefault()}
+            onPointerDown={(event) => event.preventDefault()}
+            style={{
+              background: "var(--surface)",
+              border: "1px solid var(--border)",
+              borderRadius: "6px",
+              fontStyle: text === "I" ? "italic" : "normal",
+              fontWeight: text === "B" ? "bold" : "normal",
+              minHeight: "30px",
+              minWidth: "32px",
+              padding: "2px 7px",
+              textDecoration: text === "U" ? "underline" : "none",
+            }}
+            type="button"
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+
       <textarea
+        ref={textareaRef}
         disabled={disabled}
+        onBlur={() => setHasSelection(false)}
+        onKeyUp={updateSelection}
+        onPointerUp={updateSelection}
+        onSelect={updateSelection}
         placeholder="Notes"
         style={{
           background: "var(--surface)",
@@ -806,6 +929,7 @@ export default function SessionView({
   targetAttributeDefaults = DEFAULT_TARGET_ATTRIBUTES,
   onWorkoutCompleted,
   onWorkoutDataCommitted,
+  onWorkoutExited,
   onPlanCompletionNeeded,
 }) {
   const [showAddExercise, setShowAddExercise] = useState(false);
@@ -6243,6 +6367,7 @@ export default function SessionView({
     setConfirmExitWorkout(false);
     setSelectedSessionId(null);
     setSelectedTemplateId(null);
+    onWorkoutExited?.();
   }
 
   function applyPlanPrescriptionUpdates(exercise) {
@@ -9551,7 +9676,7 @@ export default function SessionView({
                           wordBreak: "break-word",
                         }}
                       >
-                        {exerciseNoteText}
+                        <ExerciseNoteText note={exerciseNoteText} />
                       </button>
                     ) : null}
 
