@@ -57,8 +57,10 @@ import {
   createExternalHeartRateDiagnostics,
   appendExternalHeartRateDiagnosticEvent,
   finishExternalHeartRateDiagnostics,
+  getExternalHeartRateAlertsEnabled,
   getHeartRateSignalState,
   offsetHeartRateFreshnessTimestamp,
+  setExternalHeartRateAlertsEnabled,
 } from "../utils/externalHeartRateDiagnostics";
 import {
   canUseNativeWorkoutIdleTimer,
@@ -542,12 +544,6 @@ function formatCoolDownHeartRateSummary(heartRate) {
 }
 
 const EXTERNAL_HEART_RATE_CONNECT_TIMEOUT_MS = 7000;
-const EXTERNAL_HEART_RATE_ALERTS_STORAGE_KEY = "externalHeartRateSignalAlertsEnabled";
-
-function getExternalHeartRateAlertsEnabled() {
-  try { return localStorage.getItem(EXTERNAL_HEART_RATE_ALERTS_STORAGE_KEY) !== "false"; }
-  catch { return true; }
-}
 
 async function waitForExternalHeartRateConnection(connectionPromise) {
   let timeoutId;
@@ -1143,7 +1139,7 @@ function ExternalHeartRateSessionDisplay({
           <input checked={alertsEnabled} onChange={(event) => {
             const enabled = event.target.checked;
             setAlertsEnabled(enabled);
-            try { localStorage.setItem(EXTERNAL_HEART_RATE_ALERTS_STORAGE_KEY, String(enabled)); } catch {}
+            setExternalHeartRateAlertsEnabled(enabled);
           }} type="checkbox" /> External HR signal alerts
         </label>
         {debugAvailable && (
@@ -3122,6 +3118,7 @@ function CardioWorkoutSession({
           caloriesEstimated: true,
           calorieEstimateMethod: calorieEstimate.method,
           caloriesKilocalories: calorieEstimate.kilocalories,
+          calorieEstimateMetadata: calorieEstimate.metadata,
         }
       : results;
 
@@ -4067,6 +4064,15 @@ export function CompletedCardioWorkoutSheet({
   )];
   const heartRateSummary = formatHeartRateSummary(heartRate);
   const coolDownHeartRateSummary = formatCoolDownHeartRateSummary(coolDownHeartRate);
+  const formatSplit = (split, targetDistanceMiles) => {
+    const distanceLabel = targetDistanceMiles === 0.5 ? "½ mi" : "1 mi";
+    const label = split?.isPartial
+      ? `Partial ${Number(split.distanceMiles).toFixed(2)} mi`
+      : `${distanceLabel} ${split.splitNumber}`;
+    return `${label}: ${formatPacePerMile(split?.paceSecondsPerMile)}`;
+  };
+  const selectedSplitDistanceMiles = results.splitDistanceMiles ||
+    results.splits?.[0]?.targetDistanceMiles || results.splits?.[0]?.distanceMiles;
   const resultDetails = [
     ["Duration", formatCardioDuration(results.durationSeconds)],
     ["Moving time", formatCardioDuration(results.movingDurationSeconds)],
@@ -4084,9 +4090,12 @@ export function CompletedCardioWorkoutSheet({
     [
       "Splits",
       Array.isArray(results.splits) && results.splits.length > 0
-        ? results.splits.map((split) => (
-          `${split.distanceMiles === 0.5 ? "½ mi" : "1 mi"} ${split.splitNumber}: ${formatPacePerMile(split.paceSecondsPerMile)}`
-        )).join(" · ")
+        ? [
+          ...results.splits.map((split) => formatSplit(split, selectedSplitDistanceMiles)),
+          ...(selectedSplitDistanceMiles === 0.5 && Array.isArray(results.mileSplits)
+            ? results.mileSplits.map((split) => formatSplit(split, 1))
+            : []),
+        ].join(" · ")
         : null,
     ],
     [

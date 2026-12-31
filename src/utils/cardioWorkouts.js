@@ -960,6 +960,26 @@ export function estimateCardioCalories({
     kilocalories: Math.round(metabolicEquivalent * 3.5 * bodyWeightKilograms / 200 * durationMinutes),
     metabolicEquivalent: Math.round(metabolicEquivalent * 10) / 10,
     method,
+    metadata: {
+      averageSpeedMetersPerSecond: Number.isFinite(Number(averageSpeedMetersPerSecond))
+        ? Number(averageSpeedMetersPerSecond)
+        : null,
+      calculationVersion: 1,
+      calorieClassification: "gross",
+      durationSeconds: Number.isFinite(Number(durationSeconds))
+        ? Number(durationSeconds)
+        : null,
+      elevationApplied: false,
+      inclineApplied: false,
+      metabolicEquivalent: Math.round(metabolicEquivalent * 10) / 10,
+      method,
+      bodyWeight: {
+        ...(measurement.measuredOn ? { measuredOn: measurement.measuredOn } : {}),
+        source: "bodyWeightLog",
+        unit: measurement.unit,
+        value: measurement.value,
+      },
+    },
   };
 }
 

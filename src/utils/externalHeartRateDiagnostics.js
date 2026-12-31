@@ -1,5 +1,22 @@
 export const HEART_RATE_STALE_AFTER_MS = 5_000;
 export const HEART_RATE_UNAVAILABLE_AFTER_MS = 10_000;
+export const EXTERNAL_HEART_RATE_ALERTS_STORAGE_KEY = "externalHeartRateSignalAlertsEnabled";
+
+export function getExternalHeartRateAlertsEnabled() {
+  try {
+    return localStorage.getItem(EXTERNAL_HEART_RATE_ALERTS_STORAGE_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+export function setExternalHeartRateAlertsEnabled(enabled) {
+  try {
+    localStorage.setItem(EXTERNAL_HEART_RATE_ALERTS_STORAGE_KEY, String(Boolean(enabled)));
+  } catch {
+    // Alert preference persistence is optional and must not disrupt recording.
+  }
+}
 
 export function offsetHeartRateFreshnessTimestamp(timestamp, pauseDurationMs) {
   const parsed = Date.parse(timestamp || "");
@@ -67,5 +84,52 @@ export function finishExternalHeartRateDiagnostics(diagnostics, {
     ...diagnostics,
     native,
     recordingWindow: { ...diagnostics.recordingWindow, endedAt },
+  };
+}
+
+export function mergeExternalHeartRateSamples(existing = [], incoming = [], {
+  endAt = null,
+  startedAt = null,
+} = {}) {
+  const startMs = Date.parse(startedAt || "");
+  const endMs = Date.parse(endAt || "");
+  const byIdentity = new Map();
+
+  [...existing, ...incoming].forEach((sample) => {
+    const beatsPerMinute = Number(sample?.beatsPerMinute);
+    const sampledAt = Date.parse(sample?.sampledAt || "");
+    const nativeSequence = Number(sample?.nativeSequence);
+    if (!Number.isFinite(beatsPerMinute) || beatsPerMinute <= 0 || !Number.isFinite(sampledAt)) return;
+    if (Number.isFinite(startMs) && sampledAt < startMs) return;
+    if (Number.isFinite(endMs) && sampledAt > endMs) return;
+
+    const normalized = {
+      beatsPerMinute,
+      sampledAt: new Date(sampledAt).toISOString(),
+      ...(Number.isInteger(nativeSequence) && nativeSequence > 0 ? { nativeSequence } : {}),
+      ...(sample?.sourceName ? { sourceName: String(sample.sourceName) } : {}),
+    };
+    const identity = normalized.nativeSequence != null
+      ? `native-${normalized.nativeSequence}`
+      : `${normalized.sampledAt}-${normalized.beatsPerMinute}-${normalized.sourceName || ""}`;
+    byIdentity.set(identity, normalized);
+  });
+
+  return [...byIdentity.values()].sort((left, right) => left.sampledAt.localeCompare(right.sampledAt));
+}
+
+export function createExternalHeartRateSensorMetadata(monitor = {}, samples = []) {
+  const deviceName = String(
+    monitor?.name || samples.find((sample) => sample?.sourceName)?.sourceName || ""
+  ).trim();
+  if (!deviceName && !monitor?.deviceId) return null;
+
+  return {
+    collectionMethod: "bluetoothLE",
+    connectionType: "bluetoothLE",
+    ...(monitor?.deviceId ? { deviceId: String(monitor.deviceId) } : {}),
+    ...(deviceName ? { deviceName } : {}),
+    ...(monitor?.subscriptionState ? { subscriptionState: monitor.subscriptionState } : {}),
+    ...(deviceName && /\bcoros\b/i.test(deviceName) ? { sensorType: "armOptical" } : {}),
   };
 }

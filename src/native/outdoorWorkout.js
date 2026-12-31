@@ -58,6 +58,11 @@ export function addOutdoorLocationListener(listener) {
   return OutdoorWorkout.addListener("location", listener);
 }
 
+export function addOutdoorGpsReadinessListener(listener) {
+  if (!canUseNativeOutdoorWorkout()) return Promise.resolve({ remove() {} });
+  return OutdoorWorkout.addListener("gpsReadiness", listener);
+}
+
 export function addOutdoorStateListener(listener) {
   if (!canUseNativeOutdoorWorkout()) return Promise.resolve({ remove() {} });
   return OutdoorWorkout.addListener("state", listener);

@@ -1,10 +1,15 @@
-import { estimateCardioCalories } from "./cardioWorkouts.js";
+import { estimateCardioCalories, summarizeCardioHeartRateSamples } from "./cardioWorkouts.js";
 
 const EARTH_RADIUS_METERS = 6_371_000;
 const METERS_PER_MILE = 1_609.344;
 // This is deliberately above typical stationary GPS speed jitter (~1–2 mph),
 // but comfortably below an ordinary walking pace.
 const MINIMUM_MOVEMENT_SPEED_METERS_PER_SECOND = 0.9;
+const OUTDOOR_ELEVATION_METHOD = "median3-hysteresis";
+const OUTDOOR_ELEVATION_VERSION = 1;
+const MAXIMUM_VERTICAL_ACCURACY_METERS = 20;
+const MINIMUM_ELEVATION_CHANGE_METERS = 3;
+const INSIGNIFICANT_SPLIT_REMAINDER_METERS = 0.01;
 
 function asFiniteNumber(value) {
   const number = Number(value);
@@ -90,7 +95,130 @@ function createOutdoorSplits({ pauseIntervals, points, splitDistanceMiles, start
     distanceMeters += segmentDistanceMeters;
   });
 
+  const lastPoint = points.at(-1);
+  const finalMovingElapsedSeconds = lastPoint
+    ? movingElapsedSecondsAt({ pauseIntervals, sampledAt: lastPoint.sampledAt, startedAt })
+    : null;
+  const completedDistanceMeters = splits.length * splitDistanceMeters;
+  const partialDistanceMeters = Math.max(0, distanceMeters - completedDistanceMeters);
+  if (
+    partialDistanceMeters > INSIGNIFICANT_SPLIT_REMAINDER_METERS &&
+    finalMovingElapsedSeconds != null
+  ) {
+    const partialDurationSeconds = Math.max(
+      0,
+      finalMovingElapsedSeconds - lastSplitMovingElapsedSeconds
+    );
+    const partialDistanceMiles = partialDistanceMeters / METERS_PER_MILE;
+    splits.push({
+      distanceMiles: partialDistanceMiles,
+      elapsedSeconds: Math.round(partialDurationSeconds),
+      isPartial: true,
+      paceSecondsPerMile: partialDistanceMiles > 0 && partialDurationSeconds > 0
+        ? Math.round(partialDurationSeconds / partialDistanceMiles)
+        : null,
+      splitNumber: splits.length + 1,
+      targetDistanceMiles: normalizeSplitDistanceMiles(splitDistanceMiles),
+    });
+  }
+
   return splits;
+}
+
+function median(values = []) {
+  const sorted = values.filter(Number.isFinite).sort((left, right) => left - right);
+  if (sorted.length === 0) return null;
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0
+    ? (sorted[middle - 1] + sorted[middle]) / 2
+    : sorted[middle];
+}
+
+function medianSmoothAltitudePoints(points = []) {
+  const valid = points.filter((point) =>
+    Number.isFinite(point?.altitudeMeters) &&
+    (point.verticalAccuracyMeters == null ||
+      (point.verticalAccuracyMeters >= 0 && point.verticalAccuracyMeters <= MAXIMUM_VERTICAL_ACCURACY_METERS))
+  );
+
+  return valid.map((point, index) => ({
+    ...point,
+    smoothedAltitudeMeters: median([
+      valid[index - 1]?.altitudeMeters,
+      point.altitudeMeters,
+      valid[index + 1]?.altitudeMeters,
+    ]),
+  }));
+}
+
+// This deliberately uses a small median filter followed by a directional
+// hysteresis threshold. Unlike the previous adjacent-point threshold, a
+// sustained series of sub-threshold altitude changes can cross the threshold
+// as one climb or descent, while small stationary oscillations remain ignored.
+export function estimateOutdoorElevation(points = []) {
+  const smoothed = medianSmoothAltitudePoints(points);
+  const verticalAccuracyMedianMeters = median(
+    smoothed.map((point) => point.verticalAccuracyMeters)
+  );
+  const thresholdMeters = Math.max(
+    MINIMUM_ELEVATION_CHANGE_METERS,
+    Math.min(MAXIMUM_VERTICAL_ACCURACY_METERS, verticalAccuracyMedianMeters || 0)
+  );
+
+  let elevationGainMeters = 0;
+  let elevationLossMeters = 0;
+  let anchor = smoothed[0]?.smoothedAltitudeMeters;
+  let extreme = anchor;
+  let direction = 0;
+
+  for (const point of smoothed.slice(1)) {
+    const altitude = point.smoothedAltitudeMeters;
+    if (!Number.isFinite(anchor) || !Number.isFinite(extreme) || !Number.isFinite(altitude)) continue;
+
+    if (direction >= 0) {
+      if (altitude >= extreme) {
+        extreme = altitude;
+      } else if (extreme - altitude >= thresholdMeters) {
+        if (extreme - anchor >= thresholdMeters) elevationGainMeters += extreme - anchor;
+        anchor = extreme;
+        extreme = altitude;
+        direction = -1;
+      }
+    } else if (altitude <= extreme) {
+      extreme = altitude;
+    } else if (altitude - extreme >= thresholdMeters) {
+      if (anchor - extreme >= thresholdMeters) elevationLossMeters += anchor - extreme;
+      anchor = extreme;
+      extreme = altitude;
+      direction = 1;
+    }
+
+    if (direction === 0) {
+      if (extreme - anchor >= thresholdMeters) direction = 1;
+      else if (anchor - extreme >= thresholdMeters) direction = -1;
+    }
+  }
+
+  if (Number.isFinite(anchor) && Number.isFinite(extreme)) {
+    if (direction >= 0 && extreme - anchor >= thresholdMeters) {
+      elevationGainMeters += extreme - anchor;
+    } else if (direction < 0 && anchor - extreme >= thresholdMeters) {
+      elevationLossMeters += anchor - extreme;
+    }
+  }
+
+  return {
+    elevationGainMeters: elevationGainMeters || null,
+    elevationLossMeters: elevationLossMeters || null,
+    metadata: {
+      maximumVerticalAccuracyMeters: MAXIMUM_VERTICAL_ACCURACY_METERS,
+      method: OUTDOOR_ELEVATION_METHOD,
+      minimumDirectionalChangeMeters: MINIMUM_ELEVATION_CHANGE_METERS,
+      smoothing: "median-3",
+      version: OUTDOOR_ELEVATION_VERSION,
+      ...(verticalAccuracyMedianMeters != null ? { verticalAccuracyMedianMeters } : {}),
+    },
+  };
 }
 
 function toRadians(degrees) {
@@ -198,8 +326,6 @@ export function summarizeOutdoorWorkout({ endAt, pauseIntervals = [], routePoint
     : Math.max(0, Math.round(durationSeconds - pausedSeconds));
 
   let distanceMeters = 0;
-  let elevationGainMeters = 0;
-  let elevationLossMeters = 0;
   const samples = [];
   points.forEach((point, index) => {
     const previous = points[index - 1];
@@ -215,15 +341,6 @@ export function summarizeOutdoorWorkout({ endAt, pauseIntervals = [], routePoint
       ? segmentDistance / intervalSeconds
       : null;
     const speedMetersPerSecond = asPositiveNumber(point.speedMetersPerSecond) ?? calculatedSpeed;
-    const elevationDelta = previous && point.altitudeMeters != null && previous.altitudeMeters != null
-      ? point.altitudeMeters - previous.altitudeMeters
-      : null;
-    // Suppress small barometric/GPS altitude noise before calculating ascent.
-    if (elevationDelta != null && Math.abs(elevationDelta) >= 3) {
-      if (elevationDelta > 0) elevationGainMeters += elevationDelta;
-      else elevationLossMeters += Math.abs(elevationDelta);
-    }
-
     samples.push(compactObject({
       altitudeMeters: point.altitudeMeters,
       elapsedSeconds,
@@ -238,6 +355,13 @@ export function summarizeOutdoorWorkout({ endAt, pauseIntervals = [], routePoint
     ? distanceMeters / movingSecondsForAverage
     : null;
   const normalizedSplitDistanceMiles = normalizeSplitDistanceMiles(splitDistanceMiles);
+  const elevation = estimateOutdoorElevation(points);
+  const splits = createOutdoorSplits({
+    pauseIntervals,
+    points,
+    splitDistanceMiles: normalizedSplitDistanceMiles,
+    startedAt,
+  });
   return compactObject({
     averagePaceSecondsPerMile: averageSpeedMetersPerSecond
       ? Math.round(METERS_PER_MILE / averageSpeedMetersPerSecond)
@@ -245,19 +369,25 @@ export function summarizeOutdoorWorkout({ endAt, pauseIntervals = [], routePoint
     averageSpeedMetersPerSecond,
     distanceMeters: distanceMeters > 0 ? distanceMeters : null,
     durationSeconds,
-    elevationGainMeters: elevationGainMeters > 0 ? elevationGainMeters : null,
-    elevationLossMeters: elevationLossMeters > 0 ? elevationLossMeters : null,
+    elevationCalculation: elevation.metadata,
+    elevationGainMeters: elevation.elevationGainMeters,
+    elevationLossMeters: elevation.elevationLossMeters,
     maxSpeedMetersPerSecond: speeds.length > 0 ? Math.max(...speeds) : null,
     minimumMovingSpeedMetersPerSecond: speeds.length > 0 ? Math.min(...speeds) : null,
     movingDurationSeconds,
     samples,
     splitDistanceMiles: normalizedSplitDistanceMiles,
-    splits: createOutdoorSplits({
-      pauseIntervals,
-      points,
-      splitDistanceMiles: normalizedSplitDistanceMiles,
-      startedAt,
-    }),
+    splits,
+    // Half-mile selection is useful for pacing feedback, but it should not
+    // hide the conventional full-mile view from the completed activity.
+    mileSplits: normalizedSplitDistanceMiles === 1
+      ? splits
+      : createOutdoorSplits({
+        pauseIntervals,
+        points,
+        splitDistanceMiles: 1,
+        startedAt,
+      }),
   });
 }
 
@@ -266,6 +396,8 @@ export function createOutdoorWorkoutLog({
   bodyWeightEntries = [],
   endAt,
   heartRateSamples = [],
+  heartRateDiagnostics = null,
+  heartRateMetadata = null,
   pauseIntervals = [],
   routePoints = [],
   splitDistanceMiles = 1,
@@ -289,14 +421,10 @@ export function createOutdoorWorkoutLog({
     splitDistanceMiles,
     startedAt: normalizedStart,
   });
-  const normalizedHeartRate = heartRateSamples
-    .map((sample) => ({
-      beatsPerMinute: asPositiveNumber(sample?.beatsPerMinute),
-      sampledAt: asIsoDate(sample?.sampledAt),
-      sourceName: String(sample?.sourceName || "").trim() || null,
-    }))
-    .filter((sample) => sample.beatsPerMinute != null && sample.sampledAt)
-    .sort((left, right) => left.sampledAt.localeCompare(right.sampledAt));
+  const normalizedHeartRate = summarizeCardioHeartRateSamples(heartRateSamples, {
+    endAt: normalizedEnd,
+    startedAt: normalizedStart,
+  });
   const calorieEstimate = estimateCardioCalories({
     activityType: normalizedActivityType,
     averageSpeedMetersPerSecond: summary.averageSpeedMetersPerSecond,
@@ -323,8 +451,17 @@ export function createOutdoorWorkoutLog({
         caloriesEstimated: true,
         calorieEstimateMethod: calorieEstimate.method,
         caloriesKilocalories: calorieEstimate.kilocalories,
+      calorieEstimateMetadata: calorieEstimate.metadata,
       } : {}),
-      ...(normalizedHeartRate.length > 0 ? { heartRate: { samples: normalizedHeartRate } } : {}),
+      ...(normalizedHeartRate || heartRateDiagnostics ? {
+        heartRate: {
+          ...(normalizedHeartRate || { samples: [] }),
+          ...(heartRateMetadata && typeof heartRateMetadata === "object"
+            ? { source: { ...(normalizedHeartRate?.source || {}), ...heartRateMetadata } }
+            : {}),
+          ...(heartRateDiagnostics ? { diagnostics: heartRateDiagnostics } : {}),
+        },
+      } : {}),
     },
     startedAt: normalizedStart,
     templateId: null,

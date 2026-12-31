@@ -28,6 +28,8 @@ public class OutdoorWorkoutPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManage
     private var shouldStartAfterAuthorization = false
     private var mapView: MKMapView?
     private var routePolyline: MKPolyline?
+    private var mapFollowsUser = false
+    private var recenterButton: UIButton?
 
     override public func load() {
         locationManager.delegate = self
@@ -138,6 +140,21 @@ public class OutdoorWorkoutPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManage
                 mapView.layer.borderWidth = 1
                 mapView.clipsToBounds = true
                 self.mapView = mapView
+
+                let recenterButton = UIButton(type: .system)
+                recenterButton.accessibilityLabel = "Recenter map"
+                recenterButton.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.94)
+                recenterButton.layer.cornerRadius = 20
+                recenterButton.layer.shadowColor = UIColor.black.cgColor
+                recenterButton.layer.shadowOpacity = 0.18
+                recenterButton.layer.shadowOffset = CGSize(width: 0, height: 1)
+                recenterButton.layer.shadowRadius = 2
+                recenterButton.setImage(UIImage(systemName: "location.fill"), for: .normal)
+                recenterButton.tintColor = .systemBlue
+                recenterButton.addTarget(self, action: #selector(self.recenterMap), for: .touchUpInside)
+                recenterButton.autoresizingMask = [.flexibleLeftMargin, .flexibleTopMargin]
+                mapView.addSubview(recenterButton)
+                self.recenterButton = recenterButton
             }
 
             if mapView.superview == nil {
@@ -154,6 +171,7 @@ public class OutdoorWorkoutPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManage
             }
             mapView.showsUserLocation = followsUser
             mapView.userTrackingMode = followsUser ? .follow : .none
+            self.mapFollowsUser = followsUser
             mapView.isPitchEnabled = interactive
             mapView.isRotateEnabled = interactive
             mapView.isScrollEnabled = interactive
@@ -268,6 +286,20 @@ public class OutdoorWorkoutPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManage
         return renderer
     }
 
+    public func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
+        guard mapFollowsUser, let location = userLocation.location else { return }
+        let ageSeconds = max(0, Date().timeIntervalSince(location.timestamp))
+        let isRecentPreciseFix =
+            location.horizontalAccuracy >= 0 &&
+            location.horizontalAccuracy <= 30 &&
+            ageSeconds <= 15
+        notifyListeners("gpsReadiness", data: [
+            "horizontalAccuracyMeters": location.horizontalAccuracy,
+            "ready": isRecentPreciseFix,
+            "sampledAt": isoString(location.timestamp)
+        ])
+    }
+
     private func beginTracking() {
         isActive = true
         isPaused = false
@@ -300,6 +332,34 @@ public class OutdoorWorkoutPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManage
         let height = CGFloat(call.getDouble("height") ?? 0)
         guard width > 0, height > 0 else { return }
         mapView.frame = CGRect(x: x, y: y, width: width, height: height).integral
+        recenterButton?.frame = CGRect(
+            x: mapView.bounds.width - 52,
+            y: mapView.bounds.height - 52,
+            width: 40,
+            height: 40
+        )
+    }
+
+    @objc private func recenterMap() {
+        guard let mapView else { return }
+
+        if mapFollowsUser && mapView.showsUserLocation {
+            mapView.setUserTrackingMode(.follow, animated: true)
+            return
+        }
+
+        if let routePolyline {
+            mapView.setVisibleMapRect(
+                routePolyline.boundingMapRect,
+                edgePadding: UIEdgeInsets(top: 42, left: 34, bottom: 42, right: 34),
+                animated: true
+            )
+            return
+        }
+
+        if mapView.showsUserLocation {
+            mapView.setUserTrackingMode(.follow, animated: true)
+        }
     }
 
     private func statePayload(endAt: Date? = nil) -> [String: Any] {

@@ -750,6 +750,17 @@ test("estimates cardio calories from current body weight and workout inputs", ()
 
   assert.equal(estimate.method, "walking speed and body weight");
   assert.ok(estimate.kilocalories > 100);
+  assert.deepEqual(estimate.metadata, {
+    averageSpeedMetersPerSecond: 1.4,
+    bodyWeight: { measuredOn: "2026-12-01", source: "bodyWeightLog", unit: "lb", value: 180 },
+    calculationVersion: 1,
+    calorieClassification: "gross",
+    durationSeconds: 1800,
+    elevationApplied: false,
+    inclineApplied: false,
+    metabolicEquivalent: estimate.metabolicEquivalent,
+    method: "walking speed and body weight",
+  });
 });
 
 test("persists cardio summary metrics in canonical units and creates phase segments", () => {

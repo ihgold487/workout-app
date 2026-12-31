@@ -874,6 +874,11 @@ button.cardio-companion-sync-indicator:disabled {
   text-transform: uppercase;
 }
 
+.outdoor-splits span.is-partial {
+  border-style: dashed;
+  opacity: 0.84;
+}
+
 /* The 375–390 pt iPhone widths need a compact control layout, while the
    667 pt-tall SE also needs a shorter map to keep the main actions nearby. */
 @media (max-width: 430px) {
